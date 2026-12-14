@@ -198,6 +198,27 @@
   .active-orbs { display: flex; gap: 4px; background: #0d1117; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); }
   .active-orbs img { width: 26px; height: 26px; border-radius: 50%; }
   .skill-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .invoker-help-btn {
+    width: 30px; height: 30px; flex: 0 0 30px; border-radius: 50%;
+    border: 1px solid #657080; background: #252d38; color: #fff;
+    font-size: 16px; font-weight: 800; cursor: pointer;
+  }
+  .invoker-help {
+    background: #10151c; border: 1px solid #465363; border-radius: 9px;
+    padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .invoker-help-title { font-size: 11px; color: #c9d1d9; font-weight: 800; display:flex; justify-content:space-between; }
+  .invoker-help-row { display:flex; align-items:center; gap:7px; min-height:22px; }
+  .invoker-combo { display:flex; gap:2px; min-width:54px; }
+  .invoker-orb-tag {
+    width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center;
+    border-radius:50%; font-size:10px; font-weight:900; color:#111; line-height:1;
+  }
+  .invoker-orb-q { background:#8fd3ff; }
+  .invoker-orb-w { background:#d5a5ff; }
+  .invoker-orb-e { background:#ff9b62; }
+  .invoker-help-name { font-size:11px; font-weight:700; flex:1; }
+  .invoker-help-cost { font-size:10px; color:var(--muted); white-space:nowrap; }
   .skill-btn {
     display: flex; align-items: center; gap: 8px; background: #1c2128;
     border: 1px solid #373e47; border-radius: 8px; padding: 6px; cursor: pointer; text-align: left; color: var(--text);
@@ -381,6 +402,7 @@ let hotseatPickTurn = "w";
 let state = null;
 let selected = null;
 let castSkill = null;
+let invokerHelpOpen = false;
 let actionLock = false;
 
 function genCode() {
@@ -514,6 +536,12 @@ function handleNetMsg(msg) {
       updatePickUI();
       if (picks.w && picks.b) initMatch();
     } else if (msg.type === "ACTION") {
+      // Ведущий принимает действия гостя только в ход чёрных.
+      // Это не даёт гостю отправить ход за белых, даже если он подделает payload.
+      if (!state || state.turn !== "b" || state.winner) {
+        console.warn("Отклонено сетевое действие: сейчас не ход чёрных.");
+        return;
+      }
       handleRemoteAction(msg.payload);
     }
     return;
@@ -523,7 +551,7 @@ function handleNetMsg(msg) {
     if (msg.type === "PICK" && msg.side === "w" && HERO_BASE[msg.hero]) {
       picks.w = msg.hero;
       updatePickUI();
-    } else if (msg.type === "STATE" && msg.state && Array.isArray(msg.state.board)) {
+    } else if (msg.type === "STATE" && isValidNetworkState(msg.state)) {
       state = msg.state;
       selected = null;
       castSkill = null;
@@ -532,6 +560,25 @@ function handleNetMsg(msg) {
       renderAll();
     }
   }
+}
+
+function isValidNetworkState(netState) {
+  if (!netState || typeof netState !== "object") return false;
+  if (!Array.isArray(netState.board) || netState.board.length !== 8) return false;
+  if (netState.turn !== "w" && netState.turn !== "b") return false;
+  if (!(netState.winner === null || netState.winner === "w" || netState.winner === "b")) return false;
+  for (const row of netState.board) {
+    if (!Array.isArray(row) || row.length !== 8) return false;
+    for (const piece of row) {
+      if (piece === null) continue;
+      if (!piece || typeof piece !== "object") return false;
+      if (piece.color !== "w" && piece.color !== "b") return false;
+      if (!["P", "R", "N", "B", "Q", "H"].includes(piece.type)) return false;
+      if (piece.type === "H" && !HERO_BASE[piece.heroKey]) return false;
+    }
+  }
+  if (netState.sunstrikes !== undefined && !Array.isArray(netState.sunstrikes)) return false;
+  return true;
 }
 
 function copyRoomCode() {
@@ -829,7 +876,20 @@ function renderControls(viewer) {
           ${h.orbs.map(o => `<img src="${assetUrl(FILES[o])}">`).join("")}
         </div>
         <button class="btn btn-primary" style="width:auto; padding:8px 10px;" onclick="pressInvoke()" ${!canAct ? "disabled" : ""}>Invoke</button>
+        <button class="invoker-help-btn" onclick="toggleInvokerHelp()" aria-label="Подсказка по способностям" title="Комбинации сфер">?</button>
       </div>
+      ${invokerHelpOpen ? `
+        <div class="invoker-help">
+          <div class="invoker-help-title"><span>КОМБИНАЦИИ СФЕР</span><span>Q — Quas · W — Wex · E — Exort</span></div>
+          ${Object.entries(INVOKER_RECIPES).map(([combo, sp]) => `
+            <div class="invoker-help-row">
+              <div class="invoker-combo">${combo.split("").map(o => `<span class="invoker-orb-tag invoker-orb-${o.toLowerCase()}">${o}</span>`).join("")}</div>
+              <span class="invoker-help-name">${sp.name}</span>
+              <span class="invoker-help-cost">${sp.mana} MP</span>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
     `;
   }
 
@@ -963,6 +1023,10 @@ function validateAction(act) {
 }
 
 function handleRemoteAction(act) {
+  if (mode === "online" && mySide === "w" && state && state.turn !== "b") {
+    console.warn("Отклонено действие гостя вне его хода.");
+    return;
+  }
   if (!validateAction(act)) {
     console.warn("Отклонено недопустимое действие", act);
     return;
@@ -992,6 +1056,11 @@ function handleRemoteAction(act) {
     executeMove(act.r1, act.c1, act.r2, act.c2);
   }
 }
+function toggleInvokerHelp() {
+  invokerHelpOpen = !invokerHelpOpen;
+  renderAll();
+}
+
 function pressOrb(orb) {
   if (!isMyTurn()) return;
   dispatchAction({ type: "ORB", orb });
