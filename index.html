@@ -384,7 +384,7 @@ let actionLock = false;
 function genCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let res = "";
-  for (let i = 0; i < 4; i++) res += chars[Math.floor(Math.random() * chars.length)];
+for (let i = 0; i < 6; i++) res += chars[Math.floor(Math.random() * chars.length)];
   return res;
 }
 
@@ -429,13 +429,23 @@ function connectMqtt(code, isHost, onReady) {
         document.getElementById("lobby-status").innerText = "Не удалось подключиться к облаку. Проверь интернет.";
       }
     });
+        client.on("close", () => {
+      const el = document.getElementById("conn-status");
+      if (el) { el.innerText = "⚠️ Связь потеряна. Обнови страницу."; el.style.color = "#f85149"; }
+    });
+    client.on("offline", () => {
+      const el = document.getElementById("conn-status");
+      if (el) { el.innerText = "⚠️ Связь потеряна. Обнови страницу."; el.style.color = "#f85149"; }
+    });
+
   }
   tryConnect();
 }
+  
 
 function sendNetMsg(obj) {
   if (mqttClient && mqttClient.connected) {
-    mqttClient.publish(topicName, JSON.stringify({ ...obj, sender: myClientId }));
+    mqttClient.publish(topicName, JSON.stringify({ ...obj, sender: myClientId }), { qos: 1 });
   }
 }
 
@@ -466,7 +476,13 @@ function joinRoom() {
   picks = { w: null, b: null };
 
   connectMqtt(roomCode, false, () => {
+      let joinTries = 0;
+    const joinTimer = setInterval(() => {
+      if (gotAck || joinTries++ > 30) clearInterval(joinTimer);
+      else sendNetMsg({ type: "JOIN" });
+    }, 2000);
     sendNetMsg({ type: "JOIN" });
+
     document.getElementById("screen-lobby").classList.add("hidden");
     document.getElementById("screen-pick").classList.remove("hidden");
     document.getElementById("pick-turn-label").innerText = "Выбери героя (ты играешь за Чёрных):";
@@ -476,6 +492,7 @@ function joinRoom() {
 
 function handleNetMsg(msg) {
   if (msg.type === "JOIN" && mySide === "w") {
+        sendNetMsg({ type: "ACK" });
     document.getElementById("conn-status").innerText = "✅ Второй игрок подключился!";
     document.getElementById("conn-status").style.color = "#3fb950";
     if (picks.w) sendNetMsg({ type: "PICK", side: "w", hero: picks.w });
@@ -493,6 +510,8 @@ function handleNetMsg(msg) {
     showGameScreen();
     renderAll();
   } else if (msg.type === "ACTION" && mySide === "w") {
+      } else if (msg.type === "ACK") {
+    gotAck = true;
     handleRemoteAction(msg.payload);
   }
 }
@@ -859,15 +878,8 @@ function renderControls(viewer) {
 // ==========================================
 function dispatchAction(payload) {
   if (mode === "online" && mySide === "b") {
-    actionLock = true;
-    renderAll();
     sendNetMsg({ type: "ACTION", payload });
-    setTimeout(() => {
-      if (actionLock) {
-        actionLock = false;
-        renderAll();
-      }
-    }, 3500);
+    handleRemoteAction(payload);   // применяем ход локально сразу
   } else {
     handleRemoteAction(payload);
   }
@@ -883,13 +895,19 @@ function handleRemoteAction(act) {
     h.orbs.push(act.orb);
     syncState(); renderAll();
   } else if (act.type === "INVOKE") {
-    const sorted = [...h.orbs].sort().join("");
+      const sorted = [...h.orbs].sort().join("");
     const recipe = INVOKER_RECIPES[sorted];
     if (recipe && !h.invoked.includes(recipe.id)) {
       h.invoked.pop();
       h.invoked.unshift(recipe.id);
       state.log = `🧙‍♂️ Invoker намешал ${recipe.name}!`;
+    } else if (recipe) {
+      state.log = `🧙‍♂️ ${recipe.name} уже в списке!`;
+    } else {
+      state.log = "🧙‍♂️ Нет такого рецепта — orbы не совпали.";
     }
+    syncState(); renderAll();
+
     syncState(); renderAll();
   } else if (act.type === "INSTANT") {
     executeInstantSkill(act.skill);
@@ -1109,6 +1127,8 @@ function applyDamage(r, c, dmg, srcName) {
 function executeInstantSkill(skillId) {
   const hObj = getHero(state.turn);
   const { p: h, r: hr, c: hc } = hObj;
+    const COSTS = { GW: 100, REQUIEM: 150 };
+  if (h.mana < COSTS[skillId]) return;
 
   if (skillId === "GW") {
     h.mana -= 100;
@@ -1146,6 +1166,8 @@ function executeTargetSkill(skillId, r, c) {
   const hObj = getHero(state.turn);
   const { p: h, r: hr, c: hc } = hObj;
   h.invis = 0;
+    const COSTS = { SS: 110, METEOR: 140, TORNADO: 120, CS: 90, RAZE: 75, BLAST: 100 };
+  if (h.mana < COSTS[skillId]) return;
 
   if (skillId === "SS") {
     h.mana -= 110;
@@ -1230,12 +1252,11 @@ function executeMove(r1, c1, r2, c2) {
         }
       }
     }
-  } else {
-    state.board[r2][c2] = attacker;
-    state.board[r1][c1] = null;
+  if (attacker.type === "P" && (r2 === 0 || r2 === 7)) {
+    attacker.type = "Q";
+    attacker.hp = 400; attacker.maxHp = 400; attacker.atk = 500;
+    state.log += " 👑 Пешка превратилась в ферзя!";
   }
-  endTurn();
-}
 
 function endTurn() {
   const nextSS = [];
