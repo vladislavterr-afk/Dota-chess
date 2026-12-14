@@ -17,7 +17,7 @@
     --light-sq: #3b4252;
     --dark-sq: #252a34;
     --sel-sq: rgba(255, 200, 50, 0.45);
-    --valid-sq: rgba(80, 220, 120, 0.35);
+    --valid-sq: rgba(80, 220, 120, 0.40);
     --cast-sq: rgba(235, 80, 80, 0.45);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -132,6 +132,29 @@
   .cell.selected::after { background: var(--sel-sq); border: 2px solid #ffd33d; }
   .cell.valid::after { background: var(--valid-sq); }
   .cell.cast-target::after { background: var(--cast-sq); border: 1px dashed #ff7b72; }
+
+  .coord-rank {
+    position: absolute;
+    top: 2px;
+    left: 3px;
+    font-size: 9px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.55);
+    pointer-events: none;
+    z-index: 1;
+    line-height: 1;
+  }
+  .coord-file {
+    position: absolute;
+    bottom: 2px;
+    right: 3px;
+    font-size: 9px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.55);
+    pointer-events: none;
+    z-index: 1;
+    line-height: 1;
+  }
 
   .piece-emoji { font-size: 26px; line-height: 1; z-index: 2; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.7)); }
   .piece-w { color: #ffffff; }
@@ -331,6 +354,11 @@ const INVOKER_RECIPES = {
   "QQQ": { id: "CS", name: "Cold Snap", mana: 90, cd: 2, file: FILES.CS }
 };
 
+const FILE_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
+function cellName(r, c) {
+  return FILE_LETTERS[c] + (8 - r);
+}
+
 // ==========================================
 // СЕТЕВОЕ СОСТОЯНИЕ (MQTT over WSS)
 // ==========================================
@@ -351,6 +379,7 @@ let hotseatPickTurn = "w";
 let state = null;
 let selected = null;
 let castSkill = null;
+let actionLock = false;
 
 function genCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -460,6 +489,7 @@ function handleNetMsg(msg) {
     state = msg.state;
     selected = null;
     castSkill = null;
+    actionLock = false;
     showGameScreen();
     renderAll();
   } else if (msg.type === "ACTION" && mySide === "w") {
@@ -563,6 +593,7 @@ function initMatch() {
     log: "Матч начался! Ход Белых.",
     winner: null
   };
+  actionLock = false;
   syncState();
   showGameScreen();
   renderAll();
@@ -594,11 +625,11 @@ function activeControlSide() {
 }
 
 function isMyTurn() {
-  return !state.winner && state.turn === activeControlSide();
+  return !state.winner && !actionLock && state.turn === activeControlSide();
 }
 
 // ==========================================
-// ОТРИСОВКА ИНТЕРФЕЙСА И ТУМАНА ВОЙНЫ
+// ОТРИСОВКА ИНТЕРФЕЙСА, КООРДИНАТ И ТУМАНА ВОЙНЫ
 // ==========================================
 function renderAll() {
   if (!state) return;
@@ -613,6 +644,9 @@ function renderAll() {
   if (state.winner) {
     ind.innerText = state.winner === "w" ? "Победа Белых!" : "Победа Чёрных!";
     ind.className = "turn-pill turn-my";
+  } else if (actionLock) {
+    ind.innerText = "Синхронизация...";
+    ind.className = "turn-pill turn-enemy";
   } else if (isMyTurn()) {
     ind.innerText = mode === "hotseat" ? `Ход: ${state.turn === "w" ? "Белые" : "Чёрные"}` : "Твой ход";
     ind.className = "turn-pill turn-my";
@@ -625,6 +659,13 @@ function renderAll() {
   boardEl.innerHTML = "";
   const flip = (mode === "online" && mySide === "b");
 
+  if (selected) {
+    const sp = state.board[selected.r] && state.board[selected.r][selected.c];
+    if (!sp || sp.color !== state.turn || sp.stunned > 0) {
+      selected = null;
+    }
+  }
+
   const validMoves = selected ? getValidMoves(selected.r, selected.c) : [];
   const castTargets = castSkill ? getCastTargets(castSkill) : [];
 
@@ -634,6 +675,19 @@ function renderAll() {
       const c = flip ? 7 - j : j;
       const cell = document.createElement("div");
       cell.className = "cell " + ((r + c) % 2 === 0 ? "light" : "dark");
+
+      if (j === 0) {
+        const rankEl = document.createElement("span");
+        rankEl.className = "coord-rank";
+        rankEl.innerText = 8 - r;
+        cell.appendChild(rankEl);
+      }
+      if (i === 7) {
+        const fileEl = document.createElement("span");
+        fileEl.className = "coord-file";
+        fileEl.innerText = FILE_LETTERS[c];
+        cell.appendChild(fileEl);
+      }
 
       if (selected && selected.r === r && selected.c === c) cell.classList.add("selected");
       if (validMoves.some(m => m.r === r && m.c === c)) cell.classList.add("valid");
@@ -805,7 +859,15 @@ function renderControls(viewer) {
 // ==========================================
 function dispatchAction(payload) {
   if (mode === "online" && mySide === "b") {
+    actionLock = true;
+    renderAll();
     sendNetMsg({ type: "ACTION", payload });
+    setTimeout(() => {
+      if (actionLock) {
+        actionLock = false;
+        renderAll();
+      }
+    }, 3500);
   } else {
     handleRemoteAction(payload);
   }
@@ -827,8 +889,8 @@ function handleRemoteAction(act) {
       h.invoked.pop();
       h.invoked.unshift(recipe.id);
       state.log = `🧙‍♂️ Invoker намешал ${recipe.name}!`;
-      syncState(); renderAll();
     }
+    syncState(); renderAll();
   } else if (act.type === "INSTANT") {
     executeInstantSkill(act.skill);
   } else if (act.type === "CAST") {
@@ -893,6 +955,12 @@ function onCellClick(r, c) {
         renderAll();
         return;
       }
+      const moves = getValidMoves(r, c);
+      if (moves.length === 0) {
+        state.log = `⚠️ У фигуры на ${cellName(r, c)} нет доступных ходов!`;
+        renderAll();
+        return;
+      }
       selected = { r, c };
       renderAll();
     }
@@ -905,18 +973,34 @@ function onCellClick(r, c) {
     return;
   }
 
-  if (clicked && clicked.color === state.turn && clicked.stunned === 0) {
-    selected = { r, c };
-    renderAll();
-    return;
-  }
-
   const valid = getValidMoves(selected.r, selected.c);
   if (valid.some(m => m.r === r && m.c === c)) {
     const { r: r1, c: c1 } = selected;
     selected = null;
     dispatchAction({ type: "MOVE", r1, c1, r2: r, c2: c });
+    return;
   }
+
+  if (clicked && clicked.color === state.turn) {
+    if (clicked.stunned > 0) {
+      state.log = "💫 Эта фигура оглушена!";
+      renderAll();
+      return;
+    }
+    const moves = getValidMoves(r, c);
+    if (moves.length === 0) {
+      state.log = `⚠️ У фигуры на ${cellName(r, c)} нет доступных ходов!`;
+      selected = null;
+      renderAll();
+      return;
+    }
+    selected = { r, c };
+    renderAll();
+    return;
+  }
+
+  selected = null;
+  renderAll();
 }
 
 // ==========================================
@@ -1007,7 +1091,7 @@ function applyDamage(r, c, dmg, srcName) {
   const t = state.board[r][c];
   if (!t) return;
   t.hp -= dmg;
-  state.log += ` ${srcName}: -${dmg} HP!`;
+  state.log += ` ${srcName} (${cellName(r, c)}): -${dmg} HP!`;
 
   if (t.hp <= 0) {
     if (t.type === "H" && t.heroKey === "WK" && t.turnCount >= 3 && t.mana >= 150 && t.cds.s2 === 0) {
@@ -1096,11 +1180,11 @@ function executeTargetSkill(skillId, r, c) {
     h.mana -= 90;
     h.cds.CS = 2;
     state.board[r][c].coldSnap = 3;
-    state.log = "❄️ Cold Snap наложен на вражескую фигуру!";
+    state.log = `❄️ Cold Snap наложен на ${cellName(r, c)}!`;
   } else if (skillId === "RAZE") {
     h.mana -= 75;
     h.cds.s1 = 2;
-    state.log = "💥 Shadowraze!";
+    state.log = `💥 Shadowraze (${cellName(r, c)})!`;
     if (state.board[r][c] && state.board[r][c].color !== state.turn) {
       applyDamage(r, c, 320, "Койл");
     } else {
@@ -1110,7 +1194,7 @@ function executeTargetSkill(skillId, r, c) {
     h.mana -= 100;
     h.cds.s1 = 3;
     state.board[r][c].stunned = 2;
-    state.log = "⚡ Wraithfire Blast!";
+    state.log = `⚡ Wraithfire Blast (${cellName(r, c)})!`;
     applyDamage(r, c, 150, "Blast");
   }
   endTurn();
@@ -1122,14 +1206,14 @@ function executeMove(r1, c1, r2, c2) {
 
   if (attacker.coldSnap > 0) {
     attacker.coldSnap = 0;
-    state.log = "❄️ Сработал Cold Snap!";
+    state.log = `❄️ Сработал Cold Snap на ${cellName(r1, c1)}!`;
     applyDamage(r1, c1, 150, "Cold Snap");
     endTurn();
     return;
   }
 
   if (attacker.type === "H") attacker.invis = 0;
-  state.log = `${attacker.color === "w" ? "⚪" : "⚫"} Ход выполнен.`;
+  state.log = `${attacker.color === "w" ? "⚪" : "⚫"} ${cellName(r1, c1)} → ${cellName(r2, c2)}.`;
 
   if (target) {
     applyDamage(r2, c2, attacker.atk, "Атака");
@@ -1161,7 +1245,7 @@ function endTurn() {
       if (t && t.color !== ss.color) {
         applyDamage(ss.r, ss.c, 280, "☀️ Sun Strike");
       } else {
-        state.log += " ☀️ Sun Strike ударил в пустую клетку.";
+        state.log += ` ☀️ Sun Strike (${cellName(ss.r, ss.c)}) ударил в пустую клетку.`;
       }
     } else {
       nextSS.push({ ...ss, turns: ss.turns - 1 });
