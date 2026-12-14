@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Dota Chess Mini App</title>
-<script src="https://telegram.org/js/telegram-web-app.js" async></script>
-<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<script src="https://telegram.org" async></script>
+<script src="https://unpkg.com"></script>
 <style>
   :root {
     --bg: #121418;
@@ -253,1043 +253,899 @@
       </div>
       <div class="hero-card" id="card-SF" onclick="pickHero('SF')">
         <img data-asset="sf_icon.gif" alt="SF">
-        <div class="name">Shadow Fiend</div>
-        <div class="sub">1000 HP | 230 ATK</div>
-      </div>
-      <div class="hero-card" id="card-WK" onclick="pickHero('WK')">
-        <img data-asset="skeleton_king (1).png" alt="WK">
-        <div class="name">Wraith King</div>
-        <div class="sub">1050 HP | Rebirth</div>
-      </div>
-    </div>
-    <p id="pick-status" style="font-size:12px; color:var(--muted); text-align:center; margin-top:10px;"></p>
-  </div>
+Shadow Fiend
+1000 HP | 230 ATK
 
-  <!-- ЭКРАН 3: ИГРОВАЯ ДОСКА -->
-  <div id="screen-game" class="hidden" style="display:flex; flex-direction:column; gap:6px;">
-    <div class="hud-bar" id="hud-top"></div>
-    <div class="log-box">
-      <span id="game-log" style="flex:1; padding-right:6px;">Матч начался!</span>
-      <span id="turn-indicator" class="turn-pill turn-my">Твой ход</span>
-    </div>
-    <div class="board-wrap" id="board"></div>
-    <div class="hud-bar" id="hud-bottom"></div>
-    <div class="card skills-panel" id="controls-panel" style="padding:8px;"></div>
-  </div>
-</div>
 
-<script>
+
+Wraith King
+1050 HP | Rebirth
+
+Матч начался!
+Твой ход
+
+
+
+
+
 const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 if (tg) {
-  tg.ready();
-  tg.expand();
+tg.ready();
+tg.expand();
 }
-
 // ==========================================
 // АВТО-ПОИСК ПАПКИ С КАРТИНКАМИ НА GITHUB
 // ==========================================
 let ASSET_PREFIX = "assets/";
 (function detectAssetFolder() {
-  const testImg = new Image();
-  testImg.onload = () => { ASSET_PREFIX = "assets/"; applyStaticAssets(); };
-  testImg.onerror = () => {
-    const testRoot = new Image();
-    testRoot.onload = () => { ASSET_PREFIX = ""; applyStaticAssets(); };
-    testRoot.src = "invoker.png";
-  };
-  testImg.src = "assets/invoker.png";
+const testImg = new Image();
+testImg.onload = () => { ASSET_PREFIX = "assets/"; applyStaticAssets(); };
+testImg.onerror = () => {
+const testRoot = new Image();
+testRoot.onload = () => { ASSET_PREFIX = ""; applyStaticAssets(); };
+testRoot.src = "invoker.png";
+};
+testImg.src = "assets/invoker.png";
 })();
-
 function assetUrl(filename) {
-  return ASSET_PREFIX + encodeURI(filename);
+return ASSET_PREFIX + encodeURI(filename);
 }
-
 function applyStaticAssets() {
-  document.querySelectorAll("img[data-asset]").forEach(img => {
-    img.src = assetUrl(img.getAttribute("data-asset"));
-  });
+document.querySelectorAll("img[data-asset]").forEach(img => {
+img.src = assetUrl(img.getAttribute("data-asset"));
+});
 }
 applyStaticAssets();
-
 // ==========================================
 // БАЛАНС И КОНФИГУРАЦИЯ ГЕРОЕВ
 // ==========================================
 const FILES = {
-  INV: "invoker.png",
-  SF: "sf_icon.gif",
-  WK: "skeleton_king (1).png",
-  Q: "invoker_quas.png",
-  W: "invoker_wex.png",
-  E: "invoker_exort.png",
-  SS: "invoker_sun_strike.png",
-  METEOR: "invoker_chaos_meteor.png",
-  TORNADO: "invoker_wex.png",
-  GW: "invoker_ghost_walk.png",
-  CS: "invoker_cold_snap.png",
-  RAZE: "nevermore_shadowraze1.png",
-  REQUIEM: "nevermore_requiem.png",
-  BLAST: "skeleton_king_hellfire_blast.png",
-  REBIRTH: "skeleton_king_reincarnation.png"
+INV: "invoker.png",
+SF: "sf_icon.gif",
+WK: "skeleton_king (1).png",
+Q: "invoker_quas.png",
+W: "invoker_wex.png",
+E: "invoker_exort.png",
+SS: "invoker_sun_strike.png",
+METEOR: "invoker_chaos_meteor.png",
+TORNADO: "invoker_wex.png",
+GW: "invoker_ghost_walk.png",
+CS: "invoker_cold_snap.png",
+RAZE: "nevermore_shadowraze1.png",
+REQUIEM: "nevermore_requiem.png",
+BLAST: "skeleton_king_hellfire_blast.png",
+REBIRTH: "skeleton_king_reincarnation.png"
 };
-
 const HERO_BASE = {
-  INV: { name: "Invoker", hp: 900, mana: 350, regen: 40, atk: 180, file: FILES.INV },
-  SF:  { name: "Shadow Fiend", hp: 1000, mana: 300, regen: 30, atk: 230, file: FILES.SF },
-  WK:  { name: "Wraith King", hp: 1050, mana: 250, regen: 30, atk: 205, file: FILES.WK }
+INV: { name: "Invoker", hp: 900, mana: 350, regen: 40, atk: 180, file: FILES.INV },
+SF:  { name: "Shadow Fiend", hp: 1000, mana: 300, regen: 30, atk: 230, file: FILES.SF },
+WK:  { name: "Wraith King", hp: 1050, mana: 250, regen: 30, atk: 205, file: FILES.WK }
 };
-
 const PIECE_STATS = {
-  P: { hp: 100, atk: 200, w: "♙", b: "♟" },
-  N: { hp: 200, atk: 300, w: "♘", b: "♞" },
-  B: { hp: 200, atk: 300, w: "♗", b: "♝" },
-  R: { hp: 300, atk: 400, w: "♖", b: "♜" },
-  Q: { hp: 400, atk: 500, w: "♕", b: "♛" }
+P: { hp: 100, atk: 200, w: "♙", b: "♟" },
+N: { hp: 200, atk: 300, w: "♘", b: "♞" },
+B: { hp: 200, atk: 300, w: "♗", b: "♝" },
+R: { hp: 300, atk: 400, w: "♖", b: "♜" },
+Q: { hp: 400, atk: 500, w: "♕", b: "♛" }
 };
-
 const INVOKER_RECIPES = {
-  "EEE": { id: "SS", name: "Sun Strike", mana: 110, cd: 3, file: FILES.SS },
-  "EEW": { id: "METEOR", name: "Chaos Meteor", mana: 140, cd: 3, file: FILES.METEOR },
-  "QWW": { id: "TORNADO", name: "Tornado", mana: 120, cd: 3, file: FILES.TORNADO },
-  "QQW": { id: "GW", name: "Ghost Walk", mana: 100, cd: 3, file: FILES.GW },
-  "QQQ": { id: "CS", name: "Cold Snap", mana: 90, cd: 2, file: FILES.CS }
+"EEE": { id: "SS", name: "Sun Strike", mana: 110, cd: 3, file: FILES.SS },
+"EEW": { id: "METEOR", name: "Chaos Meteor", mana: 140, cd: 3, file: FILES.METEOR },
+"QWW": { id: "TORNADO", name: "Tornado", mana: 120, cd: 3, file: FILES.TORNADO },
+"QQW": { id: "GW", name: "Ghost Walk", mana: 100, cd: 3, file: FILES.GW },
+"QQQ": { id: "CS", name: "Cold Snap", mana: 90, cd: 2, file: FILES.CS }
 };
-
 const FILE_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
 function cellName(r, c) {
-  return FILE_LETTERS[c] + (8 - r);
+return FILE_LETTERS[c] + (8 - r);
 }
-
 // ==========================================
-// СЕТЕВОЕ СОСТОЯНИЕ (P2P STATE SYNC + АВТОПОВТОР)
+// СЕТЕВОЕ СОСТОЯНИЕ (СТАБИЛЬНЫЙ MQTT + АВТО-СИНК)
 // ==========================================
 const MQTT_BROKERS = [
-  "wss://broker.emqx.io:8084/mqtt",
-  "wss://broker.hivemq.com:8884/mqtt"
+"wss://broker.emqx.io:8084/mqtt",
+"wss://hivemq.com"
 ];
 let mqttClient = null;
 let topicName = "";
-const myClientId = "p_" + Math.random().toString(36).slice(2, 9);
-
+const myClientId = "p_" + Math.random().toString(36).slice(2, 10);
 let mode = "online";
 let mySide = "w";
 let roomCode = "";
 let picks = { w: null, b: null };
 let hotseatPickTurn = "w";
-
 let state = null;
 let selected = null;
 let castSkill = null;
-let resendTimer = null;
-
+let syncLoopTimer = null;
 function genCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let res = "";
-  for (let i = 0; i < 4; i++) res += chars[Math.floor(Math.random() * chars.length)];
-  return res;
+const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+let res = "";
+for (let i = 0; i < 4; i++) res += chars[Math.floor(Math.random() * chars.length)];
+return res;
 }
-
 function connectMqtt(code, onReady) {
-  if (typeof mqtt === "undefined") {
-    document.getElementById("lobby-status").innerText = "Библиотека сети ещё грузится, нажми ещё раз через секунду...";
-    return;
-  }
-  topicName = "dotachess_vladislav_v2/" + code;
-  let brokerIdx = 0;
-
-  function tryConnect() {
-    document.getElementById("lobby-status").innerText = "Подключение к серверу комнат...";
-    const client = mqtt.connect(MQTT_BROKERS[brokerIdx], {
-      clientId: myClientId + "_" + Date.now(),
-      connectTimeout: 6000,
-      keepalive: 20,
-      clean: true
-    });
-
-    client.on("connect", () => {
-      mqttClient = client;
-      client.subscribe(topicName, { qos: 1 }, (err) => {
-        if (!err) onReady();
-      });
-    });
-
-    client.on("message", (topic, payload) => {
-      if (topic !== topicName) return;
-      try {
-        const msg = JSON.parse(payload.toString());
-        if (msg.sender === myClientId) return;
-        handleNetMsg(msg);
-      } catch (e) {}
-    });
-
-    client.on("error", () => {
-      client.end();
-      if (brokerIdx + 1 < MQTT_BROKERS.length) {
-        brokerIdx++;
-        tryConnect();
-      } else {
-        document.getElementById("lobby-status").innerText = "Не удалось подключиться к облаку. Проверь интернет.";
-      }
-    });
-  }
-  tryConnect();
+if (typeof mqtt === "undefined") {
+document.getElementById("lobby-status").innerText = "Библиотека сети ещё грузится, нажми ещё раз через секунду...";
+return;
 }
-
+topicName = "dotachess_vladislav_v3/" + code;
+let brokerIdx = 0;
+let readyCalled = false;
+function tryConnect() {
+document.getElementById("lobby-status").innerText = "Подключение к серверу комнат...";
+const client = mqtt.connect(MQTT_BROKERS[brokerIdx], {
+clientId: myClientId + "_" + Math.floor(Math.random() * 10000),
+connectTimeout: 5000,
+reconnectPeriod: 1500,
+keepalive: 15,
+clean: true
+});
+client.on("connect", () => {
+mqttClient = client;
+client.subscribe(topicName, { qos: 0 }, (err) => {
+if (!err && !readyCalled) {
+readyCalled = true;
+onReady();
+}
+if (!err && state) {
+sendNetMsg({ type: "STATE", state });
+}
+});
+});
+client.on("message", (topic, payload) => {
+if (topic !== topicName) return;
+try {
+const msg = JSON.parse(payload.toString());
+if (msg.sender === myClientId) return;
+handleNetMsg(msg);
+} catch (e) {}
+});
+client.on("error", () => {
+if (!readyCalled && brokerIdx + 1 < MQTT_BROKERS.length) {
+client.end(true);
+brokerIdx++;
+tryConnect();
+}
+});
+}
+tryConnect();
+}
 function sendNetMsg(obj) {
-  if (mqttClient && mqttClient.connected) {
-    mqttClient.publish(topicName, JSON.stringify({ ...obj, sender: myClientId }), { qos: 1 });
-  }
+if (mqttClient && mqttClient.connected && topicName) {
+mqttClient.publish(topicName, JSON.stringify({ ...obj, sender: myClientId }), { qos: 0 });
 }
-
-function broadcastStateWithRetry() {
-  if (mode !== "online" || !state) return;
-  if (resendTimer) clearInterval(resendTimer);
-  const currentSeq = state.seq;
-  sendNetMsg({ type: "STATE", state });
-  let retries = 0;
-  resendTimer = setInterval(() => {
-    if (!state || state.seq !== currentSeq || retries >= 8) {
-      clearInterval(resendTimer);
-      return;
-    }
-    sendNetMsg({ type: "STATE", state });
-    retries++;
-  }, 1500);
 }
-
+function startHeartbeatSync() {
+if (syncLoopTimer) clearInterval(syncLoopTimer);
+syncLoopTimer = setInterval(() => {
+if (mode !== "online" || !mqttClient || !mqttClient.connected) return;
+if (!state) {
+if (mySide === "b") sendNetMsg({ type: "JOIN" });
+if (picks[mySide]) sendNetMsg({ type: "PICK", side: mySide, hero: picks[mySide] });
+} else {
+// Если сейчас ход врага — периодически напоминаем ему прислать актуальную доску, если пакет потерялся
+if (state.turn !== mySide) {
+sendNetMsg({ type: "REQ_SYNC", seq: state.seq });
+} else {
+// Если мы только что сходили — дублируем наше состояние, пока враг не примет ход
+sendNetMsg({ type: "STATE", state });
+}
+}
+}, 2000);
+}
+document.addEventListener("visibilitychange", () => {
+if (!document.hidden && mode === "online" && topicName) {
+if (mqttClient && !mqttClient.connected) mqttClient.reconnect();
+requestManualSync();
+}
+});
 function createRoom() {
-  mode = "online";
-  mySide = "w";
-  roomCode = genCode();
-  picks = { w: null, b: null };
-
-  connectMqtt(roomCode, () => {
-    document.getElementById("screen-lobby").classList.add("hidden");
-    document.getElementById("screen-pick").classList.remove("hidden");
-    document.getElementById("room-share-area").classList.remove("hidden");
-    document.getElementById("display-room-code").innerText = roomCode;
-    applyStaticAssets();
-  });
+mode = "online";
+mySide = "w";
+roomCode = genCode();
+picks = { w: null, b: null };
+state = null;
+connectMqtt(roomCode, () => {
+startHeartbeatSync();
+document.getElementById("screen-lobby").classList.add("hidden");
+document.getElementById("screen-pick").classList.remove("hidden");
+document.getElementById("room-share-area").classList.remove("hidden");
+document.getElementById("display-room-code").innerText = roomCode;
+document.getElementById("pick-turn-label").innerText = "Выбери героя (ты играешь за Белых):";
+applyStaticAssets();
+});
 }
-
 function joinRoom() {
-  const code = document.getElementById("join-code-input").value.trim().toUpperCase();
-  if (code.length < 4) {
-    document.getElementById("lobby-status").innerText = "Введи 4-значный код комнаты!";
-    return;
-  }
-  mode = "online";
-  mySide = "b";
-  roomCode = code;
-  picks = { w: null, b: null };
-
-  connectMqtt(roomCode, () => {
-    sendNetMsg({ type: "JOIN" });
-    document.getElementById("screen-lobby").classList.add("hidden");
-    document.getElementById("screen-pick").classList.remove("hidden");
-    document.getElementById("pick-turn-label").innerText = "Выбери героя (ты играешь за Чёрных):";
-    applyStaticAssets();
-  });
+const code = document.getElementById("join-code-input").value.trim().toUpperCase();
+if (code.length < 4) {
+document.getElementById("lobby-status").innerText = "Введи 4-значный код комнаты!";
+return;
 }
-
+mode = "online";
+mySide = "b";
+roomCode = code;
+picks = { w: null, b: null };
+state = null;
+connectMqtt(roomCode, () => {
+startHeartbeatSync();
+sendNetMsg({ type: "JOIN" });
+document.getElementById("screen-lobby").classList.add("hidden");
+document.getElementById("screen-pick").classList.remove("hidden");
+document.getElementById("pick-turn-label").innerText = "Выбери героя (ты играешь за Чёрных):";
+applyStaticAssets();
+});
+}
 function handleNetMsg(msg) {
-  if (msg.type === "JOIN" && mySide === "w") {
-    document.getElementById("conn-status").innerText = "✅ Второй игрок подключился!";
-    document.getElementById("conn-status").style.color = "#3fb950";
-    if (picks.w) sendNetMsg({ type: "PICK", side: "w", hero: picks.w });
-    if (state) sendNetMsg({ type: "STATE", state });
-  } else if (msg.type === "PICK") {
-    picks[msg.side] = msg.hero;
-    updatePickUI();
-    if (mySide === "w" && picks.w && picks.b && !state) {
-      initMatch();
-    }
-  } else if (msg.type === "STATE") {
-    if (!state || msg.state.seq > state.seq) {
-      if (resendTimer) clearInterval(resendTimer);
-      state = msg.state;
-      selected = null;
-      castSkill = null;
-      sendNetMsg({ type: "ACK", seq: state.seq });
-      showGameScreen();
-      renderAll();
-    } else if (state && msg.state.seq === state.seq) {
-      sendNetMsg({ type: "ACK", seq: state.seq });
-    }
-  } else if (msg.type === "ACK") {
-    if (state && msg.seq === state.seq && resendTimer) {
-      clearInterval(resendTimer);
-      resendTimer = null;
-    }
-  } else if (msg.type === "REQ_SYNC" && state) {
-    sendNetMsg({ type: "STATE", state });
-  }
+if (msg.type === "JOIN" && mySide === "w") {
+const stEl = document.getElementById("conn-status");
+if (stEl) {
+stEl.innerText = "✅ Второй игрок подключился!";
+stEl.style.color = "#3fb950";
 }
-
+if (picks.w) sendNetMsg({ type: "PICK", side: "w", hero: picks.w });
+if (state) sendNetMsg({ type: "STATE", state });
+} else if (msg.type === "PICK") {
+picks[msg.side] = msg.hero;
+updatePickUI();
+if (mySide === "w" && picks.w && picks.b && !state) {
+initMatch();
+}
+} else if (msg.type === "STATE") {
+if (!msg.state || !msg.state.board) return;
+if (!state || msg.state.seq > state.seq) {
+state = msg.state;
+selected = null;
+castSkill = null;
+showGameScreen();
+renderAll();
+}
+} else if (msg.type === "REQ_SYNC") {
+if (state && (!msg.seq || state.seq > msg.seq)) {
+sendNetMsg({ type: "STATE", state });
+} else if (!state && mySide === "w" && picks.w && picks.b) {
+initMatch();
+}
+}
+}
 function requestManualSync() {
-  sendNetMsg({ type: "REQ_SYNC" });
-  if (state) sendNetMsg({ type: "STATE", state });
+if (mode !== "online") return;
+if (mqttClient && !mqttClient.connected) {
+mqttClient.reconnect();
 }
-
+sendNetMsg({ type: "REQ_SYNC", seq: state ? state.seq : 0 });
+if (state) sendNetMsg({ type: "STATE", state });
+}
 function copyRoomCode() {
-  if (navigator.clipboard) navigator.clipboard.writeText(roomCode);
-  const el = document.getElementById("display-room-code");
-  el.innerText = "СКОПИРОВАНО!";
-  setTimeout(() => { el.innerText = roomCode; }, 1000);
+if (navigator.clipboard) navigator.clipboard.writeText(roomCode);
+const el = document.getElementById("display-room-code");
+el.innerText = "СКОПИРОВАНО!";
+setTimeout(() => { el.innerText = roomCode; }, 1000);
 }
-
 function startHotseat() {
-  mode = "hotseat";
-  mySide = "w";
-  hotseatPickTurn = "w";
-  picks = { w: null, b: null };
-  document.getElementById("screen-lobby").classList.add("hidden");
-  document.getElementById("screen-pick").classList.remove("hidden");
-  document.getElementById("pick-turn-label").innerText = "Игрок 1 (Белые) — выбери героя:";
-  applyStaticAssets();
+mode = "hotseat";
+mySide = "w";
+hotseatPickTurn = "w";
+picks = { w: null, b: null };
+state = null;
+document.getElementById("screen-lobby").classList.add("hidden");
+document.getElementById("screen-pick").classList.remove("hidden");
+document.getElementById("pick-turn-label").innerText = "Игрок 1 (Белые) — выбери героя:";
+applyStaticAssets();
 }
-
 function pickHero(heroKey) {
-  if (mode === "hotseat") {
-    picks[hotseatPickTurn] = heroKey;
-    if (hotseatPickTurn === "w") {
-      hotseatPickTurn = "b";
-      document.getElementById("pick-turn-label").innerText = "Игрок 2 (Чёрные) — выбери героя:";
-      document.getElementById("pick-status").innerText = "Белые выбрали " + HERO_BASE[heroKey].name;
-    } else {
-      initMatch();
-    }
-    return;
-  }
-
-  picks[mySide] = heroKey;
-  document.querySelectorAll(".hero-card").forEach(c => c.classList.remove("picked"));
-  document.getElementById("card-" + heroKey).classList.add("picked");
-  updatePickUI();
-
-  sendNetMsg({ type: "PICK", side: mySide, hero: heroKey });
-  if (mySide === "w" && picks.w && picks.b && !state) {
-    initMatch();
-  }
+if (mode === "hotseat") {
+picks[hotseatPickTurn] = heroKey;
+if (hotseatPickTurn === "w") {
+hotseatPickTurn = "b";
+document.getElementById("pick-turn-label").innerText = "Игрок 2 (Чёрные) — выбери героя:";
+document.getElementById("pick-status").innerText = "Белые выбрали " + HERO_BASE[heroKey].name;
+} else {
+initMatch();
 }
-
+return;
+}
+picks[mySide] = heroKey;
+document.querySelectorAll(".hero-card").forEach(c => c.classList.remove("picked"));
+document.getElementById("card-" + heroKey).classList.add("picked");
+updatePickUI();
+sendNetMsg({ type: "PICK", side: mySide, hero: heroKey });
+if (mySide === "w" && picks.w && picks.b && !state) {
+initMatch();
+}
+}
 function updatePickUI() {
-  const wTxt = picks.w ? HERO_BASE[picks.w].name : "выбирает...";
-  const bTxt = picks.b ? HERO_BASE[picks.b].name : "выбирает...";
-  document.getElementById("pick-status").innerText = `⚪ Белые: ${wTxt} | ⚫ Чёрные: ${bTxt}`;
+const wTxt = picks.w ? HERO_BASE[picks.w].name : "выбирает...";
+const bTxt = picks.b ? HERO_BASE[picks.b].name : "выбирает...";
+document.getElementById("pick-status").innerText = ⚪ Белые: ${wTxt} | ⚫ Чёрные: ${bTxt};
 }
-
 // ==========================================
 // ИГРОВАЯ ЛОГИКА И БАЛАНС
 // ==========================================
 function createPiece(color, type, heroKey = null) {
-  if (type === "H") {
-    const b = HERO_BASE[heroKey];
-    return {
-      color, type: "H", heroKey,
-      hp: b.hp, maxHp: b.hp,
-      mana: b.mana, maxMana: b.mana,
-      atk: b.atk,
-      stunned: 0,
-      invis: 0,
-      coldSnap: 0,
-      burn: 0,
-      turnCount: 0,
-      cds: { s1: 0, s2: 0, SS: 0, METEOR: 0, TORNADO: 0, GW: 0, CS: 0 },
-      orbs: ["E", "E", "E"],
-      invoked: ["SS", "METEOR"]
-    };
-  }
-  const s = PIECE_STATS[type];
-  return {
-    color, type,
-    hp: s.hp, maxHp: s.hp,
-    atk: s.atk,
-    stunned: 0,
-    coldSnap: 0,
-    burn: 0
-  };
+if (type === "H") {
+const b = HERO_BASE[heroKey];
+return {
+color, type: "H", heroKey,
+hp: b.hp, maxHp: b.hp,
+mana: b.mana, maxMana: b.mana,
+atk: b.atk,
+stunned: 0,
+invis: 0,
+coldSnap: 0,
+burn: 0,
+turnCount: 0,
+cds: { s1: 0, s2: 0, SS: 0, METEOR: 0, TORNADO: 0, GW: 0, CS: 0 },
+orbs: ["E", "E", "E"],
+invoked: ["SS", "METEOR"]
+};
 }
-
+const s = PIECE_STATS[type];
+return {
+color, type,
+hp: s.hp, maxHp: s.hp,
+atk: s.atk,
+stunned: 0,
+coldSnap: 0,
+burn: 0
+};
+}
 function initMatch() {
-  const board = Array.from({ length: 8 }, () => Array(8).fill(null));
-  const order = ["R", "N", "B", "Q", "H", "B", "N", "R"];
-  for (let c = 0; c < 8; c++) {
-    board[0][c] = createPiece("b", order[c], order[c] === "H" ? picks.b : null);
-    board[1][c] = createPiece("b", "P");
-    board[6][c] = createPiece("w", "P");
-    board[7][c] = createPiece("w", order[c], order[c] === "H" ? picks.w : null);
-  }
-  state = {
-    seq: 1,
-    board,
-    turn: "w",
-    sunstrikes: [],
-    log: "Матч начался! Ход Белых.",
-    winner: null
-  };
-  broadcastStateWithRetry();
-  showGameScreen();
-  renderAll();
+const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+const order = ["R", "N", "B", "Q", "H", "B", "N", "R"];
+for (let c = 0; c < 8; c++) {
+board[0][c] = createPiece("b", order[c], order[c] === "H" ? picks.b : null);
+board[1][c] = createPiece("b", "P");
+board[6][c] = createPiece("w", "P");
+board[7][c] = createPiece("w", order[c], order[c] === "H" ? picks.w : null);
 }
-
+state = {
+seq: 1,
+board,
+turn: "w",
+sunstrikes: [],
+log: "Матч начался! Ход Белых.",
+winner: null
+};
+sendNetMsg({ type: "STATE", state });
+showGameScreen();
+renderAll();
+}
 function showGameScreen() {
-  document.getElementById("screen-pick").classList.add("hidden");
-  document.getElementById("screen-game").classList.remove("hidden");
+document.getElementById("screen-pick").classList.add("hidden");
+document.getElementById("screen-game").classList.remove("hidden");
 }
-
 function getHero(color) {
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const p = state.board[r][c];
-      if (p && p.color === color && p.type === "H") return { p, r, c };
-    }
-  }
-  return null;
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+const p = state.board[r][c];
+if (p && p.color === color && p.type === "H") return { p, r, c };
 }
-
+}
+return null;
+}
 function activeControlSide() {
-  return mode === "hotseat" ? state.turn : mySide;
+return mode === "hotseat" ? state.turn : mySide;
 }
-
 function isMyTurn() {
-  return state && !state.winner && state.turn === activeControlSide();
+return Boolean(state && !state.winner && state.turn === activeControlSide());
 }
-
 // ==========================================
 // ОТРИСОВКА ИНТЕРФЕЙСА, КООРДИНАТ И ТУМАНА ВОЙНЫ
 // ==========================================
 function renderAll() {
-  if (!state) return;
-  const viewer = activeControlSide();
-  const enemy = viewer === "w" ? "b" : "w";
-
-  renderHud("hud-top", enemy, viewer);
-  renderHud("hud-bottom", viewer, viewer);
-
-  document.getElementById("game-log").innerText = state.log;
-  const ind = document.getElementById("turn-indicator");
-  if (state.winner) {
-    ind.innerText = state.winner === "w" ? "Победа Белых!" : "Победа Чёрных!";
-    ind.className = "turn-pill turn-my";
-  } else if (isMyTurn()) {
-    ind.innerText = mode === "hotseat" ? `Ход: ${state.turn === "w" ? "Белые" : "Чёрные"}` : "Твой ход";
-    ind.className = "turn-pill turn-my";
-  } else {
-    ind.innerText = "Ход врага...";
-    ind.className = "turn-pill turn-enemy";
-  }
-
-  const boardEl = document.getElementById("board");
-  boardEl.innerHTML = "";
-  const flip = (mode === "online" && mySide === "b");
-
-  if (selected) {
-    const sp = state.board[selected.r] && state.board[selected.r][selected.c];
-    if (!sp || sp.color !== state.turn || sp.stunned > 0) {
-      selected = null;
-    }
-  }
-
-  const validMoves = selected ? getValidMoves(selected.r, selected.c) : [];
-  const castTargets = castSkill ? getCastTargets(castSkill) : [];
-
-  for (let i = 0; i < 8; i++) {
-    for (let j = 0; j < 8; j++) {
-      const r = flip ? 7 - i : i;
-      const c = flip ? 7 - j : j;
-      const cell = document.createElement("div");
-      cell.className = "cell " + ((r + c) % 2 === 0 ? "light" : "dark");
-
-      if (j === 0) {
-        const rankEl = document.createElement("span");
-        rankEl.className = "coord-rank";
-        rankEl.innerText = 8 - r;
-        cell.appendChild(rankEl);
-      }
-      if (i === 7) {
-        const fileEl = document.createElement("span");
-        fileEl.className = "coord-file";
-        fileEl.innerText = FILE_LETTERS[c];
-        cell.appendChild(fileEl);
-      }
-
-      if (selected && selected.r === r && selected.c === c) cell.classList.add("selected");
-      if (validMoves.some(m => m.r === r && m.c === c)) cell.classList.add("valid");
-      if (castTargets.some(t => t.r === r && t.c === c)) cell.classList.add("cast-target");
-
-      cell.onclick = () => onCellClick(r, c);
-
-      const p = state.board[r][c];
-      if (p) {
-        const isHiddenInvis = (p.type === "H" && p.invis > 0 && p.color !== viewer);
-        if (!isHiddenInvis) {
-          if (p.type === "H") {
-            const img = document.createElement("img");
-            img.src = assetUrl(HERO_BASE[p.heroKey].file);
-            img.className = `hero-token side-${p.color}` + (p.invis > 0 ? " invis" : "");
-            cell.appendChild(img);
-          } else {
-            const span = document.createElement("span");
-            span.className = `piece-emoji piece-${p.color}`;
-            span.innerText = PIECE_STATS[p.type][p.color];
-            cell.appendChild(span);
-          }
-
-          const hpWrap = document.createElement("div");
-          hpWrap.className = "mini-hp";
-          const hpFill = document.createElement("div");
-          hpFill.className = "mini-hp-fill";
-          hpFill.style.width = Math.max(0, (p.hp / p.maxHp) * 100) + "%";
-          hpWrap.appendChild(hpFill);
-          cell.appendChild(hpWrap);
-
-          if (p.stunned > 0 || p.coldSnap > 0 || p.burn > 0) {
-            const badge = document.createElement("div");
-            badge.className = "status-badge";
-            badge.innerText = (p.stunned > 0 ? "💫" : "") + (p.coldSnap > 0 ? "❄️" : "") + (p.burn > 0 ? "🔥" : "");
-            cell.appendChild(badge);
-          }
-        }
-      }
-      boardEl.appendChild(cell);
-    }
-  }
-
-  renderControls(viewer);
+if (!state) return;
+const viewer = activeControlSide();
+const enemy = viewer === "w" ? "b" : "w";
+renderHud("hud-top", enemy, viewer);
+renderHud("hud-bottom", viewer, viewer);
+document.getElementById("game-log").innerText = state.log;
+const ind = document.getElementById("turn-indicator");
+if (state.winner) {
+ind.innerText = state.winner === "w" ? "Победа Белых!" : "Победа Чёрных!";
+ind.className = "turn-pill turn-my";
+} else if (isMyTurn()) {
+const sideTxt = state.turn === "w" ? "Белые" : "Чёрные";
+ind.innerText = mode === "hotseat" ? Ход: ${sideTxt} : Твой ход (${sideTxt});
+ind.className = "turn-pill turn-my";
+} else {
+ind.innerText = "Ход врага...";
+ind.className = "turn-pill turn-enemy";
 }
-
+const boardEl = document.getElementById("board");
+boardEl.innerHTML = "";
+const flip = (mode === "online" && mySide === "b");
+if (selected) {
+const sp = state.board[selected.r] && state.board[selected.r][selected.c];
+if (!sp || sp.color !== state.turn || sp.stunned > 0) {
+selected = null;
+}
+}
+const validMoves = (isMyTurn() && selected) ? getValidMoves(selected.r, selected.c) : [];
+const castTargets = (isMyTurn() && castSkill) ? getCastTargets(castSkill) : [];
+for (let i = 0; i < 8; i++) {
+for (let j = 0; j < 8; j++) {
+const r = flip ? 7 - i : i;
+const c = flip ? 7 - j : j;
+const cell = document.createElement("div");
+cell.className = "cell " + ((r + c) % 2 === 0 ? "light" : "dark");
+if (j === 0) {
+const rankEl = document.createElement("span");
+rankEl.className = "coord-rank";
+rankEl.innerText = 8 - r;
+cell.appendChild(rankEl);
+}
+if (i === 7) {
+const fileEl = document.createElement("span");
+fileEl.className = "coord-file";
+fileEl.innerText = FILE_LETTERS[c];
+cell.appendChild(fileEl);
+}
+if (selected && selected.r === r && selected.c === c) cell.classList.add("selected");
+if (validMoves.some(m => m.r === r && m.c === c)) cell.classList.add("valid");
+if (castTargets.some(t => t.r === r && t.c === c)) cell.classList.add("cast-target");
+cell.onclick = () => onCellClick(r, c);
+const p = state.board[r][c];
+if (p) {
+const isHiddenInvis = (p.type === "H" && p.invis > 0 && p.color !== viewer);
+if (!isHiddenInvis) {
+if (p.type === "H") {
+const img = document.createElement("img");
+img.src = assetUrl(HERO_BASE[p.heroKey].file);
+img.className = hero-token side-${p.color} + (p.invis > 0 ? " invis" : "");
+cell.appendChild(img);
+} else {
+const span = document.createElement("span");
+span.className = piece-emoji piece-${p.color};
+span.innerText = PIECE_STATS[p.type][p.color];
+cell.appendChild(span);
+}
+const hpWrap = document.createElement("div");
+hpWrap.className = "mini-hp";
+const hpFill = document.createElement("div");
+hpFill.className = "mini-hp-fill";
+hpFill.style.width = Math.max(0, (p.hp / p.maxHp) * 100) + "%";
+hpWrap.appendChild(hpFill);
+cell.appendChild(hpWrap);
+if (p.stunned > 0 || p.coldSnap > 0 || p.burn > 0) {
+const badge = document.createElement("div");
+badge.className = "status-badge";
+badge.innerText = (p.stunned > 0 ? "💫" : "") + (p.coldSnap > 0 ? "❄️" : "") + (p.burn > 0 ? "🔥" : "");
+cell.appendChild(badge);
+}
+}
+}
+boardEl.appendChild(cell);
+}
+}
+renderControls(viewer);
+}
 function renderHud(elId, side, viewer) {
-  const el = document.getElementById(elId);
-  const hObj = getHero(side);
-  if (!hObj) {
-    el.innerHTML = `<span style="color:#f85149; font-weight:700;">💀 Герой повержен</span>`;
-    return;
-  }
-  const h = hObj.p;
-  const isHidden = (h.invis > 0 && side !== viewer);
-  const hpPct = isHidden ? 100 : Math.max(0, (h.hp / h.maxHp) * 100);
-  const mpPct = isHidden ? 100 : Math.max(0, (h.mana / h.maxMana) * 100);
-
-  el.innerHTML = `
-    <div class="hud-side">
-      <img src="${assetUrl(HERO_BASE[h.heroKey].file)}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}">
-      <div>
-        <div style="font-weight:700;">${side === "w" ? "⚪" : "⚫"} ${HERO_BASE[h.heroKey].name} ${isHidden ? "(👻 INVIS)" : ""}</div>
-        <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : h.atk}</div>
-      </div>
-    </div>
-    <div class="bars">
-      <div class="bar-txt"><span>HP</span><span>${isHidden ? "???" : h.hp + "/" + h.maxHp}</span></div>
-      <div class="bar-bg"><div class="bar-hp" style="width:${hpPct}%"></div></div>
-      <div class="bar-txt"><span>MP</span><span>${isHidden ? "???" : h.mana + "/" + h.maxMana}</span></div>
-      <div class="bar-bg"><div class="bar-mp" style="width:${mpPct}%"></div></div>
-    </div>
-  `;
+const el = document.getElementById(elId);
+const hObj = getHero(side);
+if (!hObj) {
+el.innerHTML = <span style="color:#f85149; font-weight:700;">💀 Герой повержен</span>;
+return;
 }
-
+const h = hObj.p;
+const isHidden = (h.invis > 0 && side !== viewer);
+const hpPct = isHidden ? 100 : Math.max(0, (h.hp / h.maxHp) * 100);
+const mpPct = isHidden ? 100 : Math.max(0, (h.mana / h.maxMana) * 100);
+el.innerHTML = <div class="hud-side"> <img src="${assetUrl(HERO_BASE[h.heroKey].file)}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}"> <div> <div style="font-weight:700;">${side === "w" ? "⚪" : "⚫"} ${HERO_BASE[h.heroKey].name} ${isHidden ? "(👻 INVIS)" : ""}</div> <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : h.atk}</div> </div> </div> <div class="bars"> <div class="bar-txt"><span>HP</span><span>${isHidden ? "???" : h.hp + "/" + h.maxHp}</span></div> <div class="bar-bg"><div class="bar-hp" style="width:${hpPct}%"></div></div> <div class="bar-txt"><span>MP</span><span>${isHidden ? "???" : h.mana + "/" + h.maxMana}</span></div> <div class="bar-bg"><div class="bar-mp" style="width:${mpPct}%"></div></div> </div>;
+}
 function renderControls(viewer) {
-  const panel = document.getElementById("controls-panel");
-  const hObj = getHero(viewer);
-  if (!hObj || state.winner) {
-    panel.innerHTML = `<button class="btn btn-primary" onclick="location.reload()">🔄 В главное меню</button>`;
-    return;
-  }
-  const h = hObj.p;
-  const canAct = isMyTurn() && h.stunned === 0;
-
-  let html = "";
-
-  if (h.heroKey === "INV") {
-    html += `
-      <div class="orbs-row">
-        <div style="display:flex; gap:4px;">
-          <button class="orb-btn" onclick="pressOrb('Q')" ${!canAct ? "disabled" : ""}><img src="${assetUrl(FILES.Q)}"></button>
-          <button class="orb-btn" onclick="pressOrb('W')" ${!canAct ? "disabled" : ""}><img src="${assetUrl(FILES.W)}"></button>
-          <button class="orb-btn" onclick="pressOrb('E')" ${!canAct ? "disabled" : ""}><img src="${assetUrl(FILES.E)}"></button>
-        </div>
-        <div class="active-orbs">
-          ${h.orbs.map(o => `<img src="${assetUrl(FILES[o])}">`).join("")}
-        </div>
-        <button class="btn btn-primary" style="width:auto; padding:8px 10px;" onclick="pressInvoke()" ${!canAct ? "disabled" : ""}>Invoke</button>
-      </div>
-    `;
-  }
-
-  html += `<div class="skill-list">`;
-  if (h.heroKey === "INV") {
-    h.invoked.forEach(sKey => {
-      const sp = Object.values(INVOKER_RECIPES).find(x => x.id === sKey);
-      const cd = h.cds[sKey] || 0;
-      const disabled = !canAct || h.mana < sp.mana || cd > 0;
-      const activeCls = castSkill === sKey ? "active-cast" : "";
-      html += `
-        <button class="skill-btn ${activeCls}" onclick="toggleCast('${sKey}')" ${disabled ? "disabled" : ""}>
-          <img src="${assetUrl(sp.file)}">
-          <div class="skill-info">
-            <span class="skill-title">${sp.name}</span>
-            <span class="skill-meta">${cd > 0 ? "КД: " + cd + " х." : sp.mana + " MP"}</span>
-          </div>
-        </button>
-      `;
-    });
-  } else if (h.heroKey === "SF") {
-    const cd1 = h.cds.s1, cd2 = h.cds.s2;
-    html += `
-      <button class="skill-btn ${castSkill === 'RAZE' ? 'active-cast' : ''}" onclick="toggleCast('RAZE')" ${(!canAct || h.mana < 75 || cd1 > 0) ? "disabled" : ""}>
-        <img src="${assetUrl(FILES.RAZE)}">
-        <div class="skill-info">
-          <span class="skill-title">Shadowraze</span>
-          <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "75 MP | 320 ур."}</span>
-        </div>
-      </button>
-      <button class="skill-btn" onclick="castInstant('REQUIEM')" ${(!canAct || h.mana < 150 || cd2 > 0) ? "disabled" : ""}>
-        <img src="${assetUrl(FILES.REQUIEM)}">
-        <div class="skill-info">
-          <span class="skill-title">Requiem</span>
-          <span class="skill-meta">${cd2 > 0 ? "КД: " + cd2 + " х." : "150 MP | 150/80 ур."}</span>
-        </div>
-      </button>
-    `;
-  } else if (h.heroKey === "WK") {
-    const cd1 = h.cds.s1, cd2 = h.cds.s2;
-    const locked = h.turnCount < 3;
-    html += `
-      <button class="skill-btn ${castSkill === 'BLAST' ? 'active-cast' : ''}" onclick="toggleCast('BLAST')" ${(!canAct || h.mana < 100 || cd1 > 0) ? "disabled" : ""}>
-        <img src="${assetUrl(FILES.BLAST)}">
-        <div class="skill-info">
-          <span class="skill-title">Wraithfire Blast</span>
-          <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "100 MP | 150 ур.+стан"}</span>
-        </div>
-      </button>
-      <button class="skill-btn" disabled style="opacity:0.8;">
-        <img src="${assetUrl(FILES.REBIRTH)}">
-        <div class="skill-info">
-          <span class="skill-title">Reincarnation</span>
-          <span class="skill-meta">${locked ? "Откроется через " + (3 - h.turnCount) + " х." : (cd2 > 0 ? "КД: " + cd2 + " х." : "Готово (150 MP)")}</span>
-        </div>
-      </button>
-    `;
-  }
-  html += `</div>`;
-
-  if (castSkill) {
-    html += `<button class="btn" style="padding:6px; font-size:12px;" onclick="cancelCast()">❌ Отменить выбор цели</button>`;
-  }
-  if (mode === "online" && !isMyTurn()) {
-    html += `<button class="btn" style="padding:5px; font-size:11px; color:var(--muted);" onclick="requestManualSync()">🔄 Обновить состояние сети</button>`;
-  }
-  panel.innerHTML = html;
+const panel = document.getElementById("controls-panel");
+const hObj = getHero(viewer);
+if (!hObj || state.winner) {
+panel.innerHTML = <button class="btn btn-primary" onclick="location.reload()">🔄 В главное меню</button>;
+return;
 }
-
+const h = hObj.p;
+const canAct = isMyTurn() && h.stunned === 0;
+let html = "";
+if (h.heroKey === "INV") {
+html += <div class="orbs-row"> <div style="display:flex; gap:4px;"> <button class="orb-btn" onclick="pressOrb('Q')" ${!canAct ? "disabled" : ""}><img src="${assetUrl(FILES.Q)}"></button> <button class="orb-btn" onclick="pressOrb('W')" ${!canAct ? "disabled" : ""}><img src="${assetUrl(FILES.W)}"></button> <button class="orb-btn" onclick="pressOrb('E')" ${!canAct ? "disabled" : ""}><img src="${assetUrl(FILES.E)}"></button> </div> <div class="active-orbs"> ${h.orbs.map(o =>).join("")} </div> <button class="btn btn-primary" style="width:auto; padding:8px 10px;" onclick="pressInvoke()" ${!canAct ? "disabled" : ""}>Invoke</button> </div> ;
+}
+html += <div class="skill-list">;
+if (h.heroKey === "INV") {
+h.invoked.forEach(sKey => {
+const sp = Object.values(INVOKER_RECIPES).find(x => x.id === sKey);
+const cd = h.cds[sKey] || 0;
+const disabled = !canAct || h.mana < sp.mana || cd > 0;
+const activeCls = castSkill === sKey ? "active-cast" : "";
+html += <button class="skill-btn ${activeCls}" onclick="toggleCast('${sKey}')" ${disabled ? "disabled" : ""}> <img src="${assetUrl(sp.file)}"> <div class="skill-info"> <span class="skill-title">${sp.name}</span> <span class="skill-meta">${cd > 0 ? "КД: " + cd + " х." : sp.mana + " MP"}</span> </div> </button>;
+});
+} else if (h.heroKey === "SF") {
+const cd1 = h.cds.s1, cd2 = h.cds.s2;
+html += <button class="skill-btn ${castSkill === 'RAZE' ? 'active-cast' : ''}" onclick="toggleCast('RAZE')" ${(!canAct || h.mana < 75 || cd1 > 0) ? "disabled" : ""}> <img src="${assetUrl(FILES.RAZE)}"> <div class="skill-info"> <span class="skill-title">Shadowraze</span> <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "75 MP | 320 ур."}</span> </div> </button> <button class="skill-btn" onclick="castInstant('REQUIEM')" ${(!canAct || h.mana < 150 || cd2 > 0) ? "disabled" : ""}> <img src="${assetUrl(FILES.REQUIEM)}"> <div class="skill-info"> <span class="skill-title">Requiem</span> <span class="skill-meta">${cd2 > 0 ? "КД: " + cd2 + " х." : "150 MP | 150/80 ур."}</span> </div> </button>;
+} else if (h.heroKey === "WK") {
+const cd1 = h.cds.s1, cd2 = h.cds.s2;
+const locked = h.turnCount < 3;
+html += <button class="skill-btn ${castSkill === 'BLAST' ? 'active-cast' : ''}" onclick="toggleCast('BLAST')" ${(!canAct || h.mana < 100 || cd1 > 0) ? "disabled" : ""}> <img src="${assetUrl(FILES.BLAST)}"> <div class="skill-info"> <span class="skill-title">Wraithfire Blast</span> <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "100 MP | 150 ур.+стан"}</span> </div> </button> <button class="skill-btn" disabled style="opacity:0.8;"> <img src="${assetUrl(FILES.REBIRTH)}"> <div class="skill-info"> <span class="skill-title">Reincarnation</span> <span class="skill-meta">${locked ? "Откроется через " + (3 - h.turnCount) + " х." : (cd2 > 0 ? "КД: " + cd2 + " х." : "Готово (150 MP)")}</span> </div> </button>;
+}
+html += </div>;
+if (castSkill) {
+html += <button class="btn" style="padding:6px; font-size:12px;" onclick="cancelCast()">❌ Отменить выбор цели</button>;
+}
+if (mode === "online") {
+html += <button class="btn" style="padding:5px; font-size:11px; color:var(--muted);" onclick="requestManualSync()">🔄 Синхронизировать доску (Ход #${state.seq})</button>;
+}
+panel.innerHTML = html;
+}
 // ==========================================
 // ДЕЙСТВИЯ ИГРОКА (ЛОКАЛЬНО И ПО СЕТИ)
 // ==========================================
 function pressOrb(orb) {
-  if (!isMyTurn()) return;
-  const h = getHero(state.turn).p;
-  h.orbs.shift();
-  h.orbs.push(orb);
-  renderAll();
+if (!isMyTurn()) return;
+const h = getHero(state.turn).p;
+h.orbs.shift();
+h.orbs.push(orb);
+renderAll();
 }
-
 function pressInvoke() {
-  if (!isMyTurn()) return;
-  const h = getHero(state.turn).p;
-  const sorted = [...h.orbs].sort().join("");
-  const recipe = INVOKER_RECIPES[sorted];
-  if (recipe && !h.invoked.includes(recipe.id)) {
-    h.invoked.pop();
-    h.invoked.unshift(recipe.id);
-    state.log = `🧙‍♂️ Invoker намешал ${recipe.name}!`;
-  }
-  renderAll();
+if (!isMyTurn()) return;
+const h = getHero(state.turn).p;
+const sorted = [...h.orbs].sort().join("");
+const recipe = INVOKER_RECIPES[sorted];
+if (recipe && !h.invoked.includes(recipe.id)) {
+h.invoked.pop();
+h.invoked.unshift(recipe.id);
+state.log = 🧙‍♂️ Invoker намешал ${recipe.name}!;
 }
-
+renderAll();
+}
 function toggleCast(skillId) {
-  if (!isMyTurn()) return;
-  if (skillId === "GW") {
-    executeInstantSkill("GW");
-    return;
-  }
-  selected = null;
-  castSkill = (castSkill === skillId) ? null : skillId;
-  renderAll();
+if (!isMyTurn()) return;
+if (skillId === "GW") {
+executeInstantSkill("GW");
+return;
 }
-
+selected = null;
+castSkill = (castSkill === skillId) ? null : skillId;
+renderAll();
+}
 function cancelCast() {
-  castSkill = null;
-  renderAll();
+castSkill = null;
+renderAll();
 }
-
 function castInstant(skillId) {
-  if (!isMyTurn()) return;
-  executeInstantSkill(skillId);
+if (!isMyTurn()) return;
+executeInstantSkill(skillId);
 }
-
 function onCellClick(r, c) {
-  if (!isMyTurn()) return;
-
-  if (castSkill) {
-    const targets = getCastTargets(castSkill);
-    if (targets.some(t => t.r === r && t.c === c)) {
-      const sk = castSkill;
-      castSkill = null;
-      executeTargetSkill(sk, r, c);
-    } else {
-      state.log = "❌ Недопустимая цель для способности!";
-      renderAll();
-    }
-    return;
-  }
-
-  const clicked = state.board[r][c];
-  if (!selected) {
-    if (clicked && clicked.color === state.turn) {
-      if (clicked.stunned > 0) {
-        state.log = "💫 Эта фигура оглушена!";
-        renderAll();
-        return;
-      }
-      const moves = getValidMoves(r, c);
-      if (moves.length === 0) {
-        state.log = `⚠️ У фигуры на ${cellName(r, c)} нет доступных ходов!`;
-        renderAll();
-        return;
-      }
-      selected = { r, c };
-      renderAll();
-    }
-    return;
-  }
-
-  if (selected.r === r && selected.c === c) {
-    selected = null;
-    renderAll();
-    return;
-  }
-
-  const valid = getValidMoves(selected.r, selected.c);
-  if (valid.some(m => m.r === r && m.c === c)) {
-    const { r: r1, c: c1 } = selected;
-    selected = null;
-    executeMove(r1, c1, r, c);
-    return;
-  }
-
-  if (clicked && clicked.color === state.turn) {
-    if (clicked.stunned > 0) {
-      state.log = "💫 Эта фигура оглушена!";
-      renderAll();
-      return;
-    }
-    const moves = getValidMoves(r, c);
-    if (moves.length === 0) {
-      state.log = `⚠️ У фигуры на ${cellName(r, c)} нет доступных ходов!`;
-      selected = null;
-      renderAll();
-      return;
-    }
-    selected = { r, c };
-    renderAll();
-    return;
-  }
-
-  selected = null;
-  renderAll();
+if (!isMyTurn()) {
+requestManualSync();
+return;
 }
-
+if (castSkill) {
+const targets = getCastTargets(castSkill);
+if (targets.some(t => t.r === r && t.c === c)) {
+const sk = castSkill;
+castSkill = null;
+executeTargetSkill(sk, r, c);
+} else {
+state.log = "❌ Недопустимая цель для способности!";
+renderAll();
+}
+return;
+}
+const clicked = state.board[r][c];
+if (!selected) {
+if (clicked && clicked.color === state.turn) {
+if (clicked.stunned > 0) {
+state.log = "💫 Эта фигура оглушена!";
+renderAll();
+return;
+}
+const moves = getValidMoves(r, c);
+if (moves.length === 0) {
+state.log = ⚠️ У фигуры на ${cellName(r, c)} нет доступных ходов!;
+renderAll();
+return;
+}
+selected = { r, c };
+renderAll();
+}
+return;
+}
+if (selected.r === r && selected.c === c) {
+selected = null;
+renderAll();
+return;
+}
+const valid = getValidMoves(selected.r, selected.c);
+if (valid.some(m => m.r === r && m.c === c)) {
+const { r: r1, c: c1 } = selected;
+selected = null;
+executeMove(r1, c1, r, c);
+return;
+}
+if (clicked && clicked.color === state.turn) {
+if (clicked.stunned > 0) {
+state.log = "💫 Эта фигура оглушена!";
+renderAll();
+return;
+}
+const moves = getValidMoves(r, c);
+if (moves.length === 0) {
+state.log = ⚠️ У фигуры на ${cellName(r, c)} нет доступных ходов!;
+selected = null;
+renderAll();
+return;
+}
+selected = { r, c };
+renderAll();
+return;
+}
+selected = null;
+renderAll();
+}
 // ==========================================
 // РАСЧЁТ ХОДОВ И ЦЕЛЕЙ СКИЛЛОВ
 // ==========================================
 function getValidMoves(r1, c1) {
-  const p = state.board[r1][c1];
-  if (!p || p.stunned > 0) return [];
-  const moves = [];
-
-  for (let r2 = 0; r2 < 8; r2++) {
-    for (let c2 = 0; c2 < 8; c2++) {
-      if (r1 === r2 && c1 === c2) continue;
-      const target = state.board[r2][c2];
-      if (target && target.color === p.color) continue;
-
-      const dr = r2 - r1, dc = c2 - c1;
-      const ar = Math.abs(dr), ac = Math.abs(dc);
-
-      if (p.type === "P") {
-        const dir = p.color === "w" ? -1 : 1;
-        const startRow = p.color === "w" ? 6 : 1;
-        if (dc === 0 && !target) {
-          if (dr === dir) moves.push({ r: r2, c: c2 });
-          if (r1 === startRow && dr === 2 * dir && !state.board[r1 + dir][c1]) moves.push({ r: r2, c: c2 });
-        } else if (ac === 1 && dr === dir && target) {
-          moves.push({ r: r2, c: c2 });
-        }
-      } else if (p.type === "N") {
-        if ((ar === 1 && ac === 2) || (ar === 2 && ac === 1)) moves.push({ r: r2, c: c2 });
-      } else if (p.type === "H") {
-        if (Math.max(ar, ac) === 1) moves.push({ r: r2, c: c2 });
-      } else if (["R", "B", "Q"].includes(p.type)) {
-        if (p.type === "R" && dr !== 0 && dc !== 0) continue;
-        if (p.type === "B" && ar !== ac) continue;
-        if (p.type === "Q" && dr !== 0 && dc !== 0 && ar !== ac) continue;
-
-        const sr = Math.sign(dr), sc = Math.sign(dc);
-        let cr = r1 + sr, cc = c1 + sc, blocked = false;
-        while (cr !== r2 || cc !== c2) {
-          if (state.board[cr][cc]) { blocked = true; break; }
-          cr += sr; cc += sc;
-        }
-        if (!blocked) moves.push({ r: r2, c: c2 });
-      }
-    }
-  }
-  return moves;
+const p = state.board[r1][c1];
+if (!p || p.stunned > 0) return [];
+const moves = [];
+for (let r2 = 0; r2 < 8; r2++) {
+for (let c2 = 0; c2 < 8; c2++) {
+if (r1 === r2 && c1 === c2) continue;
+const target = state.board[r2][c2];
+if (target && target.color === p.color) continue;
+const dr = r2 - r1, dc = c2 - c1;
+const ar = Math.abs(dr), ac = Math.abs(dc);
+if (p.type === "P") {
+const dir = p.color === "w" ? -1 : 1;
+const startRow = p.color === "w" ? 6 : 1;
+if (dc === 0 && !target) {
+if (dr === dir) moves.push({ r: r2, c: c2 });
+if (r1 === startRow && dr === 2 * dir && !state.board[r1 + dir][c1]) moves.push({ r: r2, c: c2 });
+} else if (ac === 1 && dr === dir && target) {
+moves.push({ r: r2, c: c2 });
 }
-
+} else if (p.type === "N") {
+if ((ar === 1 && ac === 2) || (ar === 2 && ac === 1)) moves.push({ r: r2, c: c2 });
+} else if (p.type === "H") {
+if (Math.max(ar, ac) === 1) moves.push({ r: r2, c: c2 });
+} else if (["R", "B", "Q"].includes(p.type)) {
+if (p.type === "R" && dr !== 0 && dc !== 0) continue;
+if (p.type === "B" && ar !== ac) continue;
+if (p.type === "Q" && dr !== 0 && dc !== 0 && ar !== ac) continue;
+const sr = Math.sign(dr), sc = Math.sign(dc);
+let cr = r1 + sr, cc = c1 + sc, blocked = false;
+while (cr !== r2 || cc !== c2) {
+if (state.board[cr][cc]) { blocked = true; break; }
+cr += sr; cc += sc;
+}
+if (!blocked) moves.push({ r: r2, c: c2 });
+}
+}
+}
+return moves;
+}
 function getCastTargets(skillId) {
-  const hObj = getHero(state.turn);
-  if (!hObj) return [];
-  const { r: hr, c: hc } = hObj;
-  const targets = [];
-
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      if (r === hr && c === hc) continue;
-      const dr = r - hr, dc = c - hc;
-      const ar = Math.abs(dr), ac = Math.abs(dc);
-      const t = state.board[r][c];
-
-      if (skillId === "SS") {
-        if (Math.max(ar, ac) <= 4) targets.push({ r, c });
-      } else if (skillId === "METEOR" || skillId === "TORNADO") {
-        if (Math.max(ar, ac) === 1) targets.push({ r, c });
-      } else if (skillId === "CS") {
-        if (t && t.color !== state.turn && !(t.type === "H" && t.invis > 0)) targets.push({ r, c });
-      } else if (skillId === "RAZE") {
-        const isLine = (dr === 0 && ac >= 1 && ac <= 2) || (dc === 0 && ar >= 1 && ar <= 2);
-        const isDiag = (ar === ac && ar >= 1 && ar <= 2);
-        if (isLine || isDiag) targets.push({ r, c });
-      } else if (skillId === "BLAST") {
-        if (t && t.color !== state.turn && ((dr === 0 && ac <= 3) || (dc === 0 && ar <= 3))) {
-          targets.push({ r, c });
-        }
-      }
-    }
-  }
-  return targets;
+const hObj = getHero(state.turn);
+if (!hObj) return [];
+const { r: hr, c: hc } = hObj;
+const targets = [];
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+if (r === hr && c === hc) continue;
+const dr = r - hr, dc = c - hc;
+const ar = Math.abs(dr), ac = Math.abs(dc);
+const t = state.board[r][c];
+if (skillId === "SS") {
+if (Math.max(ar, ac) <= 4) targets.push({ r, c });
+} else if (skillId === "METEOR" || skillId === "TORNADO") {
+if (Math.max(ar, ac) === 1) targets.push({ r, c });
+} else if (skillId === "CS") {
+if (t && t.color !== state.turn && !(t.type === "H" && t.invis > 0)) targets.push({ r, c });
+} else if (skillId === "RAZE") {
+const isLine = (dr === 0 && ac >= 1 && ac <= 2) || (dc === 0 && ar >= 1 && ar <= 2);
+const isDiag = (ar === ac && ar >= 1 && ar <= 2);
+if (isLine || isDiag) targets.push({ r, c });
+} else if (skillId === "BLAST") {
+if (t && t.color !== state.turn && ((dr === 0 && ac <= 3) || (dc === 0 && ar <= 3))) {
+targets.push({ r, c });
 }
-
+}
+}
+}
+return targets;
+}
 // ==========================================
 // ВЫПОЛНЕНИЕ АТАК, УРОНА И СКИЛЛОВ
 // ==========================================
 function applyDamage(r, c, dmg, srcName) {
-  const t = state.board[r][c];
-  if (!t) return;
-  t.hp -= dmg;
-  state.log += ` ${srcName} (${cellName(r, c)}): -${dmg} HP!`;
-
-  if (t.hp <= 0) {
-    if (t.type === "H" && t.heroKey === "WK" && t.turnCount >= 3 && t.mana >= 150 && t.cds.s2 === 0) {
-      t.hp = 400;
-      t.mana -= 150;
-      t.cds.s2 = 6;
-      state.log += " 💀 Wraith King ВОЗРОДИЛСЯ (400 HP)!";
-    } else {
-      state.board[r][c] = null;
-      state.log += " Фигура уничтожена!";
-    }
-  }
+const t = state.board[r][c];
+if (!t) return;
+t.hp -= dmg;
+state.log +=  ${srcName} (${cellName(r, c)}): -${dmg} HP!;
+if (t.hp <= 0) {
+if (t.type === "H" && t.heroKey === "WK" && t.turnCount >= 3 && t.mana >= 150 && t.cds.s2 === 0) {
+t.hp = 400;
+t.mana -= 150;
+t.cds.s2 = 6;
+state.log += " 💀 Wraith King ВОЗРОДИЛСЯ (400 HP)!";
+} else {
+state.board[r][c] = null;
+state.log += " Фигура уничтожена!";
 }
-
+}
+}
 function executeInstantSkill(skillId) {
-  const hObj = getHero(state.turn);
-  const { p: h, r: hr, c: hc } = hObj;
-
-  if (skillId === "GW") {
-    h.mana -= 100;
-    h.cds.GW = 3;
-    h.invis = 2;
-    state.log = "👻 Invoker ушёл в невидимость (Ghost Walk)!";
-  } else if (skillId === "REQUIEM") {
-    h.mana -= 150;
-    h.cds.s2 = 4;
-    h.invis = 0;
-    state.log = "🔥 Requiem of Souls!";
-    for (let dr = -2; dr <= 2; dr++) {
-      for (let dc = -2; dc <= 2; dc++) {
-        if (dr === 0 && dc === 0) continue;
-        const nr = hr + dr, nc = hc + dc;
-        if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
-          const t = state.board[nr][nc];
-          if (t && t.color !== state.turn) {
-            const dist = Math.max(Math.abs(dr), Math.abs(dc));
-            if (dist === 1) {
-              t.stunned = 2;
-              applyDamage(nr, nc, 150, "Requiem");
-            } else {
-              applyDamage(nr, nc, 80, "Requiem (волна)");
-            }
-          }
-        }
-      }
-    }
-  }
-  endTurn();
+const hObj = getHero(state.turn);
+const { p: h, r: hr, c: hc } = hObj;
+if (skillId === "GW") {
+h.mana -= 100;
+h.cds.GW = 3;
+h.invis = 2;
+state.log = "👻 Invoker ушёл в невидимость (Ghost Walk)!";
+} else if (skillId === "REQUIEM") {
+h.mana -= 150;
+h.cds.s2 = 4;
+h.invis = 0;
+state.log = "🔥 Requiem of Souls!";
+for (let dr = -2; dr <= 2; dr++) {
+for (let dc = -2; dc <= 2; dc++) {
+if (dr === 0 && dc === 0) continue;
+const nr = hr + dr, nc = hc + dc;
+if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+const t = state.board[nr][nc];
+if (t && t.color !== state.turn) {
+const dist = Math.max(Math.abs(dr), Math.abs(dc));
+if (dist === 1) {
+t.stunned = 2;
+applyDamage(nr, nc, 150, "Requiem");
+} else {
+applyDamage(nr, nc, 80, "Requiem (волна)");
 }
-
+}
+}
+}
+}
+}
+endTurn();
+}
 function executeTargetSkill(skillId, r, c) {
-  const hObj = getHero(state.turn);
-  const { p: h, r: hr, c: hc } = hObj;
-  h.invis = 0;
-
-  if (skillId === "SS") {
-    h.mana -= 110;
-    h.cds.SS = 3;
-    state.sunstrikes.push({ r, c, color: state.turn, turns: 2 });
-    state.log = "☀️ Invoker зарядил скрытый Sun Strike!";
-  } else if (skillId === "METEOR") {
-    h.mana -= 140;
-    h.cds.METEOR = 3;
-    const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
-    state.log = "☄️ Invoker призвал Chaos Meteor!";
-    for (let step = 1; step <= 3; step++) {
-      const nr = hr + dr * step, nc = hc + dc * step;
-      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && state.board[nr][nc] && state.board[nr][nc].color !== state.turn) {
-        state.board[nr][nc].burn = 2;
-        applyDamage(nr, nc, 220, "Meteor");
-      }
-    }
-  } else if (skillId === "TORNADO") {
-    h.mana -= 120;
-    h.cds.TORNADO = 3;
-    const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
-    state.log = "🌪 Invoker запустил Tornado!";
-    for (let step = 1; step <= 4; step++) {
-      const nr = hr + dr * step, nc = hc + dc * step;
-      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && state.board[nr][nc] && state.board[nr][nc].color !== state.turn) {
-        state.board[nr][nc].stunned = 2;
-        applyDamage(nr, nc, 140, "Tornado");
-      }
-    }
-  } else if (skillId === "CS") {
-    h.mana -= 90;
-    h.cds.CS = 2;
-    state.board[r][c].coldSnap = 3;
-    state.log = `❄️ Cold Snap наложен на ${cellName(r, c)}!`;
-  } else if (skillId === "RAZE") {
-    h.mana -= 75;
-    h.cds.s1 = 2;
-    state.log = `💥 Shadowraze (${cellName(r, c)})!`;
-    if (state.board[r][c] && state.board[r][c].color !== state.turn) {
-      applyDamage(r, c, 320, "Койл");
-    } else {
-      state.log += " В молоко!";
-    }
-  } else if (skillId === "BLAST") {
-    h.mana -= 100;
-    h.cds.s1 = 3;
-    state.board[r][c].stunned = 2;
-    state.log = `⚡ Wraithfire Blast (${cellName(r, c)})!`;
-    applyDamage(r, c, 150, "Blast");
-  }
-  endTurn();
+const hObj = getHero(state.turn);
+const { p: h, r: hr, c: hc } = hObj;
+h.invis = 0;
+if (skillId === "SS") {
+h.mana -= 110;
+h.cds.SS = 3;
+state.sunstrikes.push({ r, c, color: state.turn, turns: 2 });
+state.log = "☀️ Invoker зарядил скрытый Sun Strike!";
+} else if (skillId === "METEOR") {
+h.mana -= 140;
+h.cds.METEOR = 3;
+const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
+state.log = "☄️ Invoker призвал Chaos Meteor!";
+for (let step = 1; step <= 3; step++) {
+const nr = hr + dr * step, nc = hc + dc * step;
+if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && state.board[nr][nc] && state.board[nr][nc].color !== state.turn) {
+state.board[nr][nc].burn = 2;
+applyDamage(nr, nc, 220, "Meteor");
 }
-
+}
+} else if (skillId === "TORNADO") {
+h.mana -= 120;
+h.cds.TORNADO = 3;
+const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
+state.log = "🌪 Invoker запустил Tornado!";
+for (let step = 1; step <= 4; step++) {
+const nr = hr + dr * step, nc = hc + dc * step;
+if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && state.board[nr][nc] && state.board[nr][nc].color !== state.turn) {
+state.board[nr][nc].stunned = 2;
+applyDamage(nr, nc, 140, "Tornado");
+}
+}
+} else if (skillId === "CS") {
+h.mana -= 90;
+h.cds.CS = 2;
+state.board[r][c].coldSnap = 3;
+state.log = ❄️ Cold Snap наложен на ${cellName(r, c)}!;
+} else if (skillId === "RAZE") {
+h.mana -= 75;
+h.cds.s1 = 2;
+state.log = 💥 Shadowraze (${cellName(r, c)})!;
+if (state.board[r][c] && state.board[r][c].color !== state.turn) {
+applyDamage(r, c, 320, "Койл");
+} else {
+state.log += " В молоко!";
+}
+} else if (skillId === "BLAST") {
+h.mana -= 100;
+h.cds.s1 = 3;
+state.board[r][c].stunned = 2;
+state.log = ⚡ Wraithfire Blast (${cellName(r, c)})!;
+applyDamage(r, c, 150, "Blast");
+}
+endTurn();
+}
 function executeMove(r1, c1, r2, c2) {
-  const attacker = state.board[r1][c1];
-  const target = state.board[r2][c2];
-
-  if (attacker.coldSnap > 0) {
-    attacker.coldSnap = 0;
-    state.log = `❄️ Сработал Cold Snap на ${cellName(r1, c1)}!`;
-    applyDamage(r1, c1, 150, "Cold Snap");
-    endTurn();
-    return;
-  }
-
-  if (attacker.type === "H") attacker.invis = 0;
-  state.log = `${attacker.color === "w" ? "⚪" : "⚫"} ${cellName(r1, c1)} → ${cellName(r2, c2)}.`;
-
-  if (target) {
-    applyDamage(r2, c2, attacker.atk, "Атака");
-    if (!state.board[r2][c2]) {
-      state.board[r2][c2] = attacker;
-      state.board[r1][c1] = null;
-      if (attacker.type === "H") {
-        if (attacker.heroKey === "SF") {
-          attacker.atk = Math.min(380, attacker.atk + 25);
-          state.log += " (+25 ATK за душу)";
-        } else if (attacker.heroKey === "WK") {
-          attacker.hp = Math.min(attacker.maxHp, attacker.hp + 100);
-          state.log += " (+100 HP вампиризм)";
-        }
-      }
-    }
-  } else {
-    state.board[r2][c2] = attacker;
-    state.board[r1][c1] = null;
-  }
-  endTurn();
+const attacker = state.board[r1][c1];
+const target = state.board[r2][c2];
+if (attacker.coldSnap > 0) {
+attacker.coldSnap = 0;
+state.log = ❄️ Сработал Cold Snap на ${cellName(r1, c1)}!;
+applyDamage(r1, c1, 150, "Cold Snap");
+endTurn();
+return;
 }
-
+if (attacker.type === "H") attacker.invis = 0;
+state.log = ${attacker.color === "w" ? "⚪" : "⚫"} ${cellName(r1, c1)} → ${cellName(r2, c2)}.;
+if (target) {
+applyDamage(r2, c2, attacker.atk, "Атака");
+if (!state.board[r2][c2]) {
+state.board[r2][c2] = attacker;
+state.board[r1][c1] = null;
+if (attacker.type === "H") {
+if (attacker.heroKey === "SF") {
+attacker.atk = Math.min(380, attacker.atk + 25);
+state.log += " (+25 ATK за душу)";
+} else if (attacker.heroKey === "WK") {
+attacker.hp = Math.min(attacker.maxHp, attacker.hp + 100);
+state.log += " (+100 HP вампиризм)";
+}
+}
+}
+} else {
+state.board[r2][c2] = attacker;
+state.board[r1][c1] = null;
+}
+endTurn();
+}
 function endTurn() {
-  state.seq = (state.seq || 1) + 1;
-  const nextSS = [];
-  for (const ss of state.sunstrikes) {
-    if (ss.turns - 1 <= 0) {
-      const t = state.board[ss.r][ss.c];
-      if (t && t.color !== ss.color) {
-        applyDamage(ss.r, ss.c, 280, "☀️ Sun Strike");
-      } else {
-        state.log += ` ☀️ Sun Strike (${cellName(ss.r, ss.c)}) ударил в пустую клетку.`;
-      }
-    } else {
-      nextSS.push({ ...ss, turns: ss.turns - 1 });
-    }
-  }
-  state.sunstrikes = nextSS;
-
-  const wHero = getHero("w");
-  const bHero = getHero("b");
-  if (!wHero || !bHero) {
-    state.winner = !wHero ? "b" : "w";
-    broadcastStateWithRetry();
-    renderAll();
-    return;
-  }
-
-  state.turn = state.turn === "w" ? "b" : "w";
-
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const p = state.board[r][c];
-      if (!p) continue;
-      if (p.color === state.turn) {
-        if (p.stunned > 0) p.stunned--;
-        if (p.coldSnap > 0) p.coldSnap--;
-        if (p.burn > 0) {
-          p.burn--;
-          applyDamage(r, c, 50, "🔥 Горение");
-        }
-        if (p.type === "H") {
-          p.turnCount++;
-          if (p.invis > 0) p.invis--;
-          p.mana = Math.min(p.maxMana, p.mana + HERO_BASE[p.heroKey].regen);
-          for (const k in p.cds) {
-            if (p.cds[k] > 0) p.cds[k]--;
-          }
-        }
-      }
-    }
-  }
-
-  if (!getHero("w") || !getHero("b")) {
-    state.winner = !getHero("w") ? "b" : "w";
-  }
-
-  broadcastStateWithRetry();
-  renderAll();
+state.seq = (state.seq || 1) + 1;
+const nextSS = [];
+for (const ss of state.sunstrikes) {
+if (ss.turns - 1 <= 0) {
+const t = state.board[ss.r][ss.c];
+if (t && t.color !== ss.color) {
+applyDamage(ss.r, ss.c, 280, "☀️ Sun Strike");
+} else {
+state.log +=  ☀️ Sun Strike (${cellName(ss.r, ss.c)}) ударил в пустую клетку.;
 }
-</script>
-</body>
-</html>
+} else {
+nextSS.push({ ...ss, turns: ss.turns - 1 });
+}
+}
+state.sunstrikes = nextSS;
+const wHero = getHero("w");
+const bHero = getHero("b");
+if (!wHero || !bHero) {
+state.winner = !wHero ? "b" : "w";
+sendNetMsg({ type: "STATE", state });
+renderAll();
+return;
+}
+state.turn = state.turn === "w" ? "b" : "w";
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+const p = state.board[r][c];
+if (!p) continue;
+if (p.color === state.turn) {
+if (p.stunned > 0) p.stunned--;
+if (p.coldSnap > 0) p.coldSnap--;
+if (p.burn > 0) {
+p.burn--;
+applyDamage(r, c, 50, "🔥 Горение");
+}
+if (p.type === "H") {
+p.turnCount++;
+if (p.invis > 0) p.invis--;
+p.mana = Math.min(p.maxMana, p.mana + HERO_BASE[p.heroKey].regen);
+for (const k in p.cds) {
+if (p.cds[k] > 0) p.cds[k]--;
+}
+}
+}
+}
+}
+if (!getHero("w") || !getHero("b")) {
+state.winner = !getHero("w") ? "b" : "w";
+}
+sendNetMsg({ type: "STATE", state });
+renderAll();
+}
