@@ -368,6 +368,8 @@ const MQTT_BROKERS = [
 ];
 let mqttClient = null;
 let topicName = "";
+let hostClientId = null;
+let remoteClientId = null;
 const myClientId = "p_" + Math.random().toString(36).slice(2, 9);
 
 let mode = "online";
@@ -407,7 +409,15 @@ function connectMqtt(code, isHost, onReady) {
     client.on("connect", () => {
       mqttClient = client;
       client.subscribe(topicName, (err) => {
-        if (!err) onReady();
+        if (err) {
+          document.getElementById("lobby-status").innerText = "Не удалось подписаться на комнату.";
+          return;
+        }
+        if (isHost) {
+          hostClientId = myClientId;
+          sendNetMsg({ type: "HOST", host: myClientId });
+        }
+        onReady();
       });
     });
 
@@ -415,9 +425,11 @@ function connectMqtt(code, isHost, onReady) {
       if (topic !== topicName) return;
       try {
         const msg = JSON.parse(payload.toString());
-        if (msg.sender === myClientId) return;
+        if (!msg || typeof msg !== "object" || msg.sender === myClientId) return;
         handleNetMsg(msg);
-      } catch (e) {}
+      } catch (e) {
+        console.warn("Игнорировано некорректное сетевое сообщение", e);
+      }
     });
 
     client.on("error", () => {
@@ -443,6 +455,8 @@ function createRoom() {
   mode = "online";
   mySide = "w";
   roomCode = genCode();
+  hostClientId = myClientId;
+  remoteClientId = null;
   picks = { w: null, b: null };
 
   connectMqtt(roomCode, true, () => {
@@ -463,6 +477,8 @@ function joinRoom() {
   mode = "online";
   mySide = "b";
   roomCode = code;
+  hostClientId = null;
+  remoteClientId = null;
   picks = { w: null, b: null };
 
   connectMqtt(roomCode, false, () => {
@@ -475,25 +491,46 @@ function joinRoom() {
 }
 
 function handleNetMsg(msg) {
-  if (msg.type === "JOIN" && mySide === "w") {
-    document.getElementById("conn-status").innerText = "✅ Второй игрок подключился!";
-    document.getElementById("conn-status").style.color = "#3fb950";
-    if (picks.w) sendNetMsg({ type: "PICK", side: "w", hero: picks.w });
-  } else if (msg.type === "PICK") {
-    picks[msg.side] = msg.hero;
-    updatePickUI();
-    if (mySide === "w" && picks.w && picks.b) {
-      initMatch();
+  if (msg.type === "HOST" && mySide === "b" && !hostClientId && typeof msg.host === "string") {
+    hostClientId = msg.host;
+    // Повторный JOIN нужен, если первое сообщение ушло до появления ведущего.
+    sendNetMsg({ type: "JOIN" });
+    return;
+  }
+
+  if (mySide === "w") {
+    if (msg.type === "JOIN") {
+      if (remoteClientId && remoteClientId !== msg.sender) return;
+      if (!remoteClientId) remoteClientId = msg.sender;
+      document.getElementById("conn-status").innerText = "✅ Второй игрок подключился!";
+      document.getElementById("conn-status").style.color = "#3fb950";
+      sendNetMsg({ type: "HOST", host: myClientId });
+      if (picks.w) sendNetMsg({ type: "PICK", side: "w", hero: picks.w });
+      return;
     }
-  } else if (msg.type === "STATE") {
-    state = msg.state;
-    selected = null;
-    castSkill = null;
-    actionLock = false;
-    showGameScreen();
-    renderAll();
-  } else if (msg.type === "ACTION" && mySide === "w") {
-    handleRemoteAction(msg.payload);
+    if (msg.sender !== remoteClientId) return;
+    if (msg.type === "PICK" && msg.side === "b" && HERO_BASE[msg.hero]) {
+      picks.b = msg.hero;
+      updatePickUI();
+      if (picks.w && picks.b) initMatch();
+    } else if (msg.type === "ACTION") {
+      handleRemoteAction(msg.payload);
+    }
+    return;
+  }
+
+  if (mySide === "b" && msg.sender === hostClientId) {
+    if (msg.type === "PICK" && msg.side === "w" && HERO_BASE[msg.hero]) {
+      picks.w = msg.hero;
+      updatePickUI();
+    } else if (msg.type === "STATE" && msg.state && Array.isArray(msg.state.board)) {
+      state = msg.state;
+      selected = null;
+      castSkill = null;
+      actionLock = false;
+      showGameScreen();
+      renderAll();
+    }
   }
 }
 
@@ -516,6 +553,11 @@ function startHotseat() {
 }
 
 function pickHero(heroKey) {
+  if (!HERO_BASE[heroKey]) return;
+  if (mode === "online" && mqttClient && !mqttClient.connected) {
+    document.getElementById("pick-status").innerText = "Нет соединения с комнатой. Подожди подключения.";
+    return;
+  }
   if (mode === "hotseat") {
     picks[hotseatPickTurn] = heroKey;
     if (hotseatPickTurn === "w") {
@@ -873,7 +915,59 @@ function dispatchAction(payload) {
   }
 }
 
+function validateAction(act) {
+  if (!state || !act || typeof act !== "object" || state.winner) return false;
+  const hObj = getHero(state.turn);
+  if (!hObj) return false;
+  const h = hObj.p;
+
+  if (act.type === "MOVE") {
+    const vals = [act.r1, act.c1, act.r2, act.c2];
+    if (!vals.every(Number.isInteger) || vals.some(v => v < 0 || v > 7)) return false;
+    const piece = state.board[act.r1][act.c1];
+    if (!piece || piece.color !== state.turn || piece.stunned > 0) return false;
+    return getValidMoves(act.r1, act.c1).some(m => m.r === act.r2 && m.c === act.c2);
+  }
+
+  if (h.stunned > 0) return false;
+
+  if (act.type === "ORB") {
+    return h.heroKey === "INV" && ["Q", "W", "E"].includes(act.orb);
+  }
+
+  if (act.type === "INVOKE") {
+    if (h.heroKey !== "INV" || !Array.isArray(h.orbs) || h.orbs.length !== 3) return false;
+    const recipe = INVOKER_RECIPES[[...h.orbs].sort().join("")];
+    return !!recipe && !h.invoked.includes(recipe.id);
+  }
+
+  if (act.type === "INSTANT") {
+    if (act.skill === "GW") return h.heroKey === "INV" && h.mana >= 100 && h.cds.GW === 0;
+    if (act.skill === "REQUIEM") return h.heroKey === "SF" && h.mana >= 150 && h.cds.s2 === 0;
+    return false;
+  }
+
+  if (act.type === "CAST") {
+    if (!Number.isInteger(act.r) || !Number.isInteger(act.c) || act.r < 0 || act.r > 7 || act.c < 0 || act.c > 7) return false;
+    const requirements = {
+      SS: ["INV", 110, "SS"], METEOR: ["INV", 140, "METEOR"],
+      TORNADO: ["INV", 120, "TORNADO"], CS: ["INV", 90, "CS"],
+      RAZE: ["SF", 75, "s1"], BLAST: ["WK", 100, "s1"]
+    };
+    const req = requirements[act.skill];
+    if (!req || h.heroKey !== req[0] || h.mana < req[1] || h.cds[req[2]] > 0) return false;
+    return getCastTargets(act.skill).some(t => t.r === act.r && t.c === act.c);
+  }
+
+  return false;
+}
+
 function handleRemoteAction(act) {
+  if (!validateAction(act)) {
+    console.warn("Отклонено недопустимое действие", act);
+    return;
+  }
+
   const hObj = getHero(state.turn);
   if (!hObj) return;
   const h = hObj.p;
@@ -881,15 +975,14 @@ function handleRemoteAction(act) {
   if (act.type === "ORB") {
     h.orbs.shift();
     h.orbs.push(act.orb);
+    state.log = `Сферы Invoker: ${h.orbs.join("")}.`;
     syncState(); renderAll();
   } else if (act.type === "INVOKE") {
     const sorted = [...h.orbs].sort().join("");
     const recipe = INVOKER_RECIPES[sorted];
-    if (recipe && !h.invoked.includes(recipe.id)) {
-      h.invoked.pop();
-      h.invoked.unshift(recipe.id);
-      state.log = `🧙‍♂️ Invoker намешал ${recipe.name}!`;
-    }
+    h.invoked.pop();
+    h.invoked.unshift(recipe.id);
+    state.log = `🧙‍♂️ Invoker призвал ${recipe.name}!`;
     syncState(); renderAll();
   } else if (act.type === "INSTANT") {
     executeInstantSkill(act.skill);
@@ -899,7 +992,6 @@ function handleRemoteAction(act) {
     executeMove(act.r1, act.c1, act.r2, act.c2);
   }
 }
-
 function pressOrb(orb) {
   if (!isMyTurn()) return;
   dispatchAction({ type: "ORB", orb });
@@ -1051,6 +1143,18 @@ function getValidMoves(r1, c1) {
   return moves;
 }
 
+function isClearSkillPath(r1, c1, r2, c2) {
+  const dr = r2 - r1, dc = c2 - c1;
+  const sr = Math.sign(dr), sc = Math.sign(dc);
+  let r = r1 + sr, c = c1 + sc;
+  while (r !== r2 || c !== c2) {
+    if (state.board[r][c]) return false;
+    r += sr;
+    c += sc;
+  }
+  return true;
+}
+
 function getCastTargets(skillId) {
   const hObj = getHero(state.turn);
   if (!hObj) return [];
@@ -1073,9 +1177,9 @@ function getCastTargets(skillId) {
       } else if (skillId === "RAZE") {
         const isLine = (dr === 0 && ac >= 1 && ac <= 2) || (dc === 0 && ar >= 1 && ar <= 2);
         const isDiag = (ar === ac && ar >= 1 && ar <= 2);
-        if (isLine || isDiag) targets.push({ r, c });
+        if ((isLine || isDiag) && isClearSkillPath(hr, hc, r, c)) targets.push({ r, c });
       } else if (skillId === "BLAST") {
-        if (t && t.color !== state.turn && ((dr === 0 && ac <= 3) || (dc === 0 && ar <= 3))) {
+        if (t && t.color !== state.turn && ((dr === 0 && ac >= 1 && ac <= 3) || (dc === 0 && ar >= 1 && ar <= 3)) && isClearSkillPath(hr, hc, r, c)) {
           targets.push({ r, c });
         }
       }
@@ -1108,6 +1212,7 @@ function applyDamage(r, c, dmg, srcName) {
 
 function executeInstantSkill(skillId) {
   const hObj = getHero(state.turn);
+  if (!hObj || hObj.p.stunned > 0 || !validateAction({ type: "INSTANT", skill: skillId })) return;
   const { p: h, r: hr, c: hc } = hObj;
 
   if (skillId === "GW") {
@@ -1144,6 +1249,7 @@ function executeInstantSkill(skillId) {
 
 function executeTargetSkill(skillId, r, c) {
   const hObj = getHero(state.turn);
+  if (!hObj || !validateAction({ type: "CAST", skill: skillId, r, c })) return;
   const { p: h, r: hr, c: hc } = hObj;
   h.invis = 0;
 
@@ -1201,6 +1307,7 @@ function executeTargetSkill(skillId, r, c) {
 }
 
 function executeMove(r1, c1, r2, c2) {
+  if (!validateAction({ type: "MOVE", r1, c1, r2, c2 })) return;
   const attacker = state.board[r1][c1];
   const target = state.board[r2][c2];
 
