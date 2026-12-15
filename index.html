@@ -198,6 +198,31 @@
   .active-orbs { display: flex; gap: 4px; background: #0d1117; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); }
   .active-orbs img { width: 26px; height: 26px; border-radius: 50%; }
   .skill-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .invoker-help-btn {
+    width: 34px; min-width: 34px; height: 34px; flex: 0 0 34px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 50%; border: 2px solid #f0b429;
+    background: #3a2d12; color: #fff; font-size: 19px;
+    font-weight: 900; line-height: 1; cursor: pointer;
+    box-shadow: 0 0 0 2px rgba(240,180,41,.16);
+  }
+  .invoker-help-btn:active { transform: scale(.94); }
+  .invoker-help {
+    background: #10151c; border: 1px solid #465363; border-radius: 9px;
+    padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .invoker-help-title { font-size: 11px; color: #c9d1d9; font-weight: 800; display:flex; justify-content:space-between; }
+  .invoker-help-row { display:flex; align-items:center; gap:7px; min-height:22px; }
+  .invoker-combo { display:flex; gap:2px; min-width:54px; }
+  .invoker-orb-tag {
+    width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center;
+    border-radius:50%; font-size:10px; font-weight:900; color:#111; line-height:1;
+  }
+  .invoker-orb-q { background:#8fd3ff; }
+  .invoker-orb-w { background:#d5a5ff; }
+  .invoker-orb-e { background:#ff9b62; }
+  .invoker-help-name { font-size:11px; font-weight:700; flex:1; }
+  .invoker-help-cost { font-size:10px; color:var(--muted); white-space:nowrap; }
   .skill-btn {
     display: flex; align-items: center; gap: 8px; background: #1c2128;
     border: 1px solid #373e47; border-radius: 8px; padding: 6px; cursor: pointer; text-align: left; color: var(--text);
@@ -381,7 +406,11 @@ let hotseatPickTurn = "w";
 let state = null;
 let selected = null;
 let castSkill = null;
+let invokerHelpOpen = false;
 let actionLock = false;
+let pendingActionId = null;
+let actionSequence = 0;
+let lastProcessedActionId = null;
 
 function genCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -406,6 +435,7 @@ function connectMqtt(code, isHost, onReady) {
       clean: true
     });
 
+    let firstConnect = true;
     client.on("connect", () => {
       mqttClient = client;
       client.subscribe(topicName, (err) => {
@@ -417,7 +447,16 @@ function connectMqtt(code, isHost, onReady) {
           hostClientId = myClientId;
           sendNetMsg({ type: "HOST", host: myClientId });
         }
-        onReady();
+        if (firstConnect) {
+          firstConnect = false;
+          onReady();
+        } else if (!isHost) {
+          // После переподключения гость повторно здоровается, чтобы получить актуальное состояние.
+          sendNetMsg({ type: "JOIN" });
+        } else if (remoteClientId && state) {
+          // Если переподключился ведущий, оставшийся в сети гость тоже получает свежую доску.
+          sendNetMsg({ type: "STATE", state });
+        }
       });
     });
 
@@ -458,6 +497,12 @@ function createRoom() {
   hostClientId = myClientId;
   remoteClientId = null;
   picks = { w: null, b: null };
+  state = null;
+  selected = null;
+  castSkill = null;
+  actionLock = false;
+  pendingActionId = null;
+  lastProcessedActionId = null;
 
   connectMqtt(roomCode, true, () => {
     document.getElementById("screen-lobby").classList.add("hidden");
@@ -480,6 +525,12 @@ function joinRoom() {
   hostClientId = null;
   remoteClientId = null;
   picks = { w: null, b: null };
+  state = null;
+  selected = null;
+  castSkill = null;
+  actionLock = false;
+  pendingActionId = null;
+  lastProcessedActionId = null;
 
   connectMqtt(roomCode, false, () => {
     sendNetMsg({ type: "JOIN" });
@@ -491,10 +542,13 @@ function joinRoom() {
 }
 
 function handleNetMsg(msg) {
-  if (msg.type === "HOST" && mySide === "b" && !hostClientId && typeof msg.host === "string") {
-    hostClientId = msg.host;
-    // Повторный JOIN нужен, если первое сообщение ушло до появления ведущего.
-    sendNetMsg({ type: "JOIN" });
+  if (!msg || typeof msg !== "object" || typeof msg.sender !== "string" || msg.sender.length < 1 || msg.sender.length > 80) return;
+
+  if (mySide === "b" && msg.type === "HOST" && typeof msg.host === "string" && msg.sender === msg.host) {
+    if (hostClientId && hostClientId !== msg.sender) return;
+    const firstHostMessage = !hostClientId;
+    hostClientId = msg.sender;
+    if (firstHostMessage) sendNetMsg({ type: "JOIN" });
     return;
   }
 
@@ -506,15 +560,31 @@ function handleNetMsg(msg) {
       document.getElementById("conn-status").style.color = "#3fb950";
       sendNetMsg({ type: "HOST", host: myClientId });
       if (picks.w) sendNetMsg({ type: "PICK", side: "w", hero: picks.w });
+      // Важно при переподключении: новый или вернувшийся гость получает текущую доску.
+      if (state) sendNetMsg({ type: "STATE", state });
       return;
     }
     if (msg.sender !== remoteClientId) return;
-    if (msg.type === "PICK" && msg.side === "b" && HERO_BASE[msg.hero]) {
+    if (msg.type === "PICK" && msg.side === "b" && HERO_BASE[msg.hero] && !state) {
       picks.b = msg.hero;
       updatePickUI();
       if (picks.w && picks.b) initMatch();
+    } else if (msg.type === "RESYNC") {
+      if (state) sendNetMsg({ type: "STATE", state });
     } else if (msg.type === "ACTION") {
-      handleRemoteAction(msg.payload);
+      const actionId = typeof msg.actionId === "string" ? msg.actionId : null;
+      if (actionId && actionId === lastProcessedActionId) {
+        if (state) sendNetMsg({ type: "STATE", state });
+        return;
+      }
+      if (!state || state.turn !== "b" || state.winner) {
+        console.warn("Отклонено сетевое действие: сейчас не ход чёрных.");
+        if (state) sendNetMsg({ type: "STATE", state });
+        return;
+      }
+      const accepted = handleRemoteAction(msg.payload, true);
+      if (accepted && actionId) lastProcessedActionId = actionId;
+      if (!accepted && state) sendNetMsg({ type: "STATE", state });
     }
     return;
   }
@@ -523,15 +593,58 @@ function handleNetMsg(msg) {
     if (msg.type === "PICK" && msg.side === "w" && HERO_BASE[msg.hero]) {
       picks.w = msg.hero;
       updatePickUI();
-    } else if (msg.type === "STATE" && msg.state && Array.isArray(msg.state.board)) {
+    } else if (msg.type === "STATE" && isValidNetworkState(msg.state)) {
       state = msg.state;
       selected = null;
       castSkill = null;
       actionLock = false;
+      pendingActionId = null;
       showGameScreen();
       renderAll();
     }
   }
+}
+
+function isValidNetworkState(netState) {
+  if (!netState || typeof netState !== "object") return false;
+  if (!Array.isArray(netState.board) || netState.board.length !== 8) return false;
+  if (netState.turn !== "w" && netState.turn !== "b") return false;
+  if (!(netState.winner === null || netState.winner === "w" || netState.winner === "b")) return false;
+  if (typeof netState.log !== "string" || !Array.isArray(netState.sunstrikes)) return false;
+
+  const heroCount = { w: 0, b: 0 };
+  const numericNonNegative = value => Number.isFinite(value) && value >= 0;
+  for (const row of netState.board) {
+    if (!Array.isArray(row) || row.length !== 8) return false;
+    for (const piece of row) {
+      if (piece === null) continue;
+      if (!piece || typeof piece !== "object") return false;
+      if (piece.color !== "w" && piece.color !== "b") return false;
+      if (!["P", "R", "N", "B", "Q", "H"].includes(piece.type)) return false;
+      if (!Number.isFinite(piece.hp) || piece.hp <= 0 || !Number.isFinite(piece.maxHp) || piece.maxHp <= 0 || piece.hp > piece.maxHp) return false;
+      if (!numericNonNegative(piece.atk) || !numericNonNegative(piece.stunned) || !numericNonNegative(piece.coldSnap) || !numericNonNegative(piece.burn)) return false;
+      if (piece.type === "H") {
+        heroCount[piece.color]++;
+        if (!HERO_BASE[piece.heroKey]) return false;
+        if (!Number.isFinite(piece.mana) || piece.mana < 0 || !Number.isFinite(piece.maxMana) || piece.maxMana <= 0 || piece.mana > piece.maxMana) return false;
+        if (!numericNonNegative(piece.invis) || !numericNonNegative(piece.turnCount)) return false;
+        if (!piece.cds || typeof piece.cds !== "object") return false;
+        for (const key of ["s1", "s2", "SS", "METEOR", "TORNADO", "GW", "CS"]) {
+          if (!numericNonNegative(piece.cds[key])) return false;
+        }
+        if (!Array.isArray(piece.orbs) || piece.orbs.length !== 3 || !piece.orbs.every(o => ["Q", "W", "E"].includes(o))) return false;
+        if (!Array.isArray(piece.invoked) || piece.invoked.length > 2 || !piece.invoked.every(id => Object.values(INVOKER_RECIPES).some(sp => sp.id === id))) return false;
+      }
+    }
+  }
+  if (netState.winner === null && (heroCount.w !== 1 || heroCount.b !== 1)) return false;
+  if (netState.winner === "w" && (heroCount.w !== 1 || heroCount.b !== 0)) return false;
+  if (netState.winner === "b" && (heroCount.b !== 1 || heroCount.w !== 0)) return false;
+  for (const strike of netState.sunstrikes) {
+    if (!strike || !Number.isInteger(strike.r) || !Number.isInteger(strike.c) || strike.r < 0 || strike.r > 7 || strike.c < 0 || strike.c > 7) return false;
+    if ((strike.color !== "w" && strike.color !== "b") || !Number.isInteger(strike.turns) || strike.turns < 1) return false;
+  }
+  return true;
 }
 
 function copyRoomCode() {
@@ -546,6 +659,11 @@ function startHotseat() {
   mySide = "w";
   hotseatPickTurn = "w";
   picks = { w: null, b: null };
+  state = null;
+  selected = null;
+  castSkill = null;
+  actionLock = false;
+  pendingActionId = null;
   document.getElementById("screen-lobby").classList.add("hidden");
   document.getElementById("screen-pick").classList.remove("hidden");
   document.getElementById("pick-turn-label").innerText = "Игрок 1 (Белые) — выбери героя:";
@@ -829,7 +947,20 @@ function renderControls(viewer) {
           ${h.orbs.map(o => `<img src="${assetUrl(FILES[o])}">`).join("")}
         </div>
         <button class="btn btn-primary" style="width:auto; padding:8px 10px;" onclick="pressInvoke()" ${!canAct ? "disabled" : ""}>Invoke</button>
+        <button class="invoker-help-btn" onclick="toggleInvokerHelp()" aria-label="Подсказка по способностям" title="Комбинации сфер">?</button>
       </div>
+      ${invokerHelpOpen ? `
+        <div class="invoker-help">
+          <div class="invoker-help-title"><span>КОМБИНАЦИИ СФЕР</span><span>Q — Quas · W — Wex · E — Exort</span></div>
+          ${Object.entries(INVOKER_RECIPES).map(([combo, sp]) => `
+            <div class="invoker-help-row">
+              <div class="invoker-combo">${combo.split("").map(o => `<span class="invoker-orb-tag invoker-orb-${o.toLowerCase()}">${o}</span>`).join("")}</div>
+              <span class="invoker-help-name">${sp.name}</span>
+              <span class="invoker-help-cost">${sp.mana} MP</span>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
     `;
   }
 
@@ -902,13 +1033,13 @@ function renderControls(viewer) {
 function dispatchAction(payload) {
   if (mode === "online" && mySide === "b") {
     actionLock = true;
+    const actionId = myClientId + "_" + (++actionSequence);
+    pendingActionId = actionId;
     renderAll();
-    sendNetMsg({ type: "ACTION", payload });
+    sendNetMsg({ type: "ACTION", payload, actionId });
+    // Не разблокируем ход вслепую: запрашиваем у ведущего актуальное состояние.
     setTimeout(() => {
-      if (actionLock) {
-        actionLock = false;
-        renderAll();
-      }
+      if (actionLock && pendingActionId === actionId) sendNetMsg({ type: "RESYNC" });
     }, 3500);
   } else {
     handleRemoteAction(payload);
@@ -932,17 +1063,17 @@ function validateAction(act) {
   if (h.stunned > 0) return false;
 
   if (act.type === "ORB") {
-    return h.heroKey === "INV" && ["Q", "W", "E"].includes(act.orb);
+    return h.heroKey === "INV" && Array.isArray(h.orbs) && h.orbs.length === 3 && ["Q", "W", "E"].includes(act.orb);
   }
 
   if (act.type === "INVOKE") {
-    if (h.heroKey !== "INV" || !Array.isArray(h.orbs) || h.orbs.length !== 3) return false;
+    if (h.heroKey !== "INV" || !Array.isArray(h.orbs) || h.orbs.length !== 3 || !Array.isArray(h.invoked)) return false;
     const recipe = INVOKER_RECIPES[[...h.orbs].sort().join("")];
     return !!recipe && !h.invoked.includes(recipe.id);
   }
 
   if (act.type === "INSTANT") {
-    if (act.skill === "GW") return h.heroKey === "INV" && h.mana >= 100 && h.cds.GW === 0;
+    if (act.skill === "GW") return h.heroKey === "INV" && Array.isArray(h.invoked) && h.invoked.includes("GW") && h.mana >= 100 && h.cds.GW === 0;
     if (act.skill === "REQUIEM") return h.heroKey === "SF" && h.mana >= 150 && h.cds.s2 === 0;
     return false;
   }
@@ -956,20 +1087,27 @@ function validateAction(act) {
     };
     const req = requirements[act.skill];
     if (!req || h.heroKey !== req[0] || h.mana < req[1] || h.cds[req[2]] > 0) return false;
+    if (req[0] === "INV" && (!Array.isArray(h.invoked) || !h.invoked.includes(act.skill))) return false;
     return getCastTargets(act.skill).some(t => t.r === act.r && t.c === act.c);
   }
 
   return false;
 }
 
-function handleRemoteAction(act) {
+function handleRemoteAction(act, fromRemote = false) {
+  // Ограничение применяется только к сообщениям второго игрока.
+  // Локальные действия ведущего за белых должны выполняться в его собственный ход.
+  if (fromRemote && mode === "online" && mySide === "w" && state && state.turn !== "b") {
+    console.warn("Отклонено действие гостя вне его хода.");
+    return false;
+  }
   if (!validateAction(act)) {
     console.warn("Отклонено недопустимое действие", act);
-    return;
+    return false;
   }
 
   const hObj = getHero(state.turn);
-  if (!hObj) return;
+  if (!hObj) return false;
   const h = hObj.p;
 
   if (act.type === "ORB") {
@@ -991,7 +1129,13 @@ function handleRemoteAction(act) {
   } else if (act.type === "MOVE") {
     executeMove(act.r1, act.c1, act.r2, act.c2);
   }
+  return true;
 }
+function toggleInvokerHelp() {
+  invokerHelpOpen = !invokerHelpOpen;
+  renderAll();
+}
+
 function pressOrb(orb) {
   if (!isMyTurn()) return;
   dispatchAction({ type: "ORB", orb });
