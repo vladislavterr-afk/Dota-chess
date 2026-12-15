@@ -321,7 +321,7 @@
     <div id="pick-turn-label" style="font-size:13px; font-weight:700; text-align:center; color:#58a6ff;">Выбери своего героя:</div>
     <div class="hero-grid">
       <div class="hero-card" id="card-INV" onclick="pickHero('INV')">
-        <img data-asset="invoker.gif" alt="Invoker">
+        <img data-asset="invoker.png" alt="Invoker">
         <div class="name">Invoker</div>
         <div class="sub">900 HP | Q/W/E</div>
       </div>
@@ -369,9 +369,9 @@ let ASSET_PREFIX = "assets/";
   testImg.onerror = () => {
     const testRoot = new Image();
     testRoot.onload = () => { ASSET_PREFIX = ""; applyStaticAssets(); };
-    testRoot.src = "invoker.gif";
+    testRoot.src = "invoker.png";
   };
-  testImg.src = "assets/invoker.gif";
+  testImg.src = "assets/invoker.png";
 })();
 
 function assetUrl(filename) {
@@ -389,7 +389,7 @@ applyStaticAssets();
 // БАЛАНС И КОНФИГУРАЦИЯ ГЕРОЕВ
 // ==========================================
 const FILES = {
-  INV: "invoker.gif",
+  INV: "invoker.png",
   SF: "sf_icon.gif",
   WK: "skeleton_king (1).png",
   Q: "invoker_quas.png",
@@ -400,9 +400,6 @@ const FILES = {
   TORNADO: "invoker_wex.png",
   GW: "invoker_ghost_walk.png",
   CS: "invoker_cold_snap.png",
-  ALACRITY: "invoker_alacrity.png",
-  FORGE: "invoker_forge_spirit (1).png",
-  ICEWALL: "invoker_ice_wall.png",
   RAZE: "nevermore_shadowraze1.png",
   REQUIEM: "nevermore_requiem.png",
   BLAST: "skeleton_king_hellfire_blast.png",
@@ -429,9 +426,9 @@ const INVOKER_RECIPES = {
   "QWW": { id: "TORNADO", name: "Tornado", mana: 120, cd: 3, file: FILES.TORNADO },
   "QQW": { id: "GW", name: "Ghost Walk", mana: 100, cd: 3, file: FILES.GW },
   "QQQ": { id: "CS", name: "Cold Snap", mana: 90, cd: 2, file: FILES.CS },
-  "EWW": { id: "ALACRITY", name: "Alacrity", mana: 100, cd: 3, file: FILES.ALACRITY },
-  "EEQ": { id: "FORGE", name: "Forge Spirit", mana: 125, cd: 4, file: FILES.FORGE },
-  "EQQ": { id: "ICEWALL", name: "Ice Wall", mana: 100, cd: 4, file: FILES.ICEWALL }
+  "EWW": { id: "ALACRITY", name: "Alacrity", mana: 100, cd: 3, file: FILES.E },
+  "EEQ": { id: "FORGE", name: "Forge Spirit", mana: 125, cd: 4, file: FILES.E },
+  "EQQ": { id: "ICEWALL", name: "Ice Wall", mana: 100, cd: 4, file: FILES.CS }
 };
 
 const FILE_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
@@ -468,7 +465,6 @@ let actionSequence = 0;
 let lastProcessedActionId = null;
 let boardAnimation = null;
 let boardAnimationTimer = null;
-let suppressNextNetworkAnimation = false;
 let iceWallDirection = "forward";
 
 function triggerBoardAnimation(animation, shouldRender = true) {
@@ -845,10 +841,8 @@ function initMatch() {
 }
 
 function syncState() {
-  const networkAnimation = suppressNextNetworkAnimation ? null : boardAnimation;
-  suppressNextNetworkAnimation = false;
   if (mode === "online" && mySide === "w") {
-    sendNetMsg({ type: "STATE", state, animation: networkAnimation });
+    sendNetMsg({ type: "STATE", state, animation: boardAnimation });
   }
 }
 
@@ -1548,14 +1542,13 @@ function executeInstantSkill(skillId) {
     triggerBoardAnimation({ type: "skill", skill: "GW", cells: [{ r: hr, c: hc }] }, false);
     h.mana -= 100;
     h.cds.GW = 3;
-    h.invis = 4;
-    state.log = "👻 Invoker ушёл в невидимость (Ghost Walk) на 3 хода! Ход сохранён.";
+    h.invis = 2;
+    state.log = "👻 Invoker ушёл в невидимость (Ghost Walk)! Ход сохранён.";
     syncState(); renderAll();
     return;
   } else if (skillId === "FORGE") {
     const spawn = getForgeSpawnCell(hr,hc,state.turn);
     if (!spawn) return;
-    h.invis = 0;
     h.mana -= 125;
     h.cds.FORGE = 4;
     const spirit = createPiece(state.turn,"P");
@@ -1610,12 +1603,7 @@ function executeTargetSkill(skillId, r, c) {
   if (!hObj || !validateAction({ type: "CAST", skill: skillId, r, c })) return;
   const { p: h, r: hr, c: hc } = hObj;
   h.invis = 0;
-  if (skillId === "SS") {
-    triggerBoardAnimation({ type: "skill", skill: "SS", cells: [{ r, c }] }, false);
-    suppressNextNetworkAnimation = true; // зарядку видит только сам Invoker, противнику она не отправляется
-  } else {
-    triggerBoardAnimation({ type: "skill", skill: skillId, cells: [{ r, c }] }, false);
-  }
+  triggerBoardAnimation({ type: "skill", skill: skillId, cells: [{ r, c }] }, false);
 
   if (skillId === "SS") {
     h.mana -= 110;
@@ -1701,7 +1689,7 @@ function executeMove(r1, c1, r2, c2) {
     return;
   }
 
-  if (target && attacker.type === "H") attacker.invis = 0;
+  if (attacker.type === "H") attacker.invis = 0;
   state.log = `${attacker.color === "w" ? "⚪" : "⚫"} ${cellName(r1, c1)} → ${cellName(r2, c2)}.`;
 
   if (target) {
