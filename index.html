@@ -148,6 +148,18 @@
     58% { transform: translateX(-2px) scale(1.04); }
     78% { transform: translateX(2px) scale(1); }
   }
+  .cell.ice-wall-cell { box-shadow: inset 0 0 0 3px #8deaff; background-image: linear-gradient(135deg, rgba(115,220,255,.32), rgba(20,90,150,.65)); }
+  .cell.ice-wall-cell::after { content: "❄"; position:absolute; z-index:3; font-size:clamp(15px,3.5vw,25px); color:#d8f8ff; text-shadow:0 0 8px #31cfff; pointer-events:none; }
+  .cell.wall-preview { outline:2px dashed #9beaff; outline-offset:-3px; }
+  .icewall-controls { display:flex; align-items:center; justify-content:center; gap:7px; padding:7px; background:#101923; border:1px solid #4b7184; border-radius:9px; }
+  .icewall-controls button { min-width:38px; height:34px; border-radius:7px; border:1px solid #4b7184; background:#183447; color:#e8faff; font-size:18px; font-weight:800; }
+  .icewall-controls .wall-cast { min-width:92px; font-size:12px; background:#17627d; }
+  .cell.effect-cell.effect-SS::before { animation: sunStrikePulse 950ms ease-out both; }
+  .cell.effect-cell.effect-METEOR::before { animation: meteorPulse 850ms cubic-bezier(.15,.75,.25,1) both; }
+  .cell.effect-cell.effect-TORNADO::before { animation: tornadoPulse 900ms ease-in-out both; }
+  @keyframes sunStrikePulse { 0% { opacity:0; transform:scale(.1); } 20% {opacity:1; transform:scale(1.35); } 45% {opacity:.95; transform:scale(.9); } 100% {opacity:0; transform:scale(1.9);} }
+  @keyframes meteorPulse { 0% {opacity:0; transform:translateY(-18px) scale(.2) rotate(-35deg);} 35% {opacity:1; transform:translateY(0) scale(1.25) rotate(15deg);} 65% {opacity:.9; transform:scale(.85) rotate(45deg);} 100% {opacity:0; transform:scale(1.8) rotate(90deg);} }
+  @keyframes tornadoPulse { 0% {opacity:0; transform:scale(.2) rotate(0deg);} 35% {opacity:1; transform:scale(1.25) rotate(180deg);} 100% {opacity:0; transform:scale(1.8) rotate(540deg);} }
   .cell.effect-cell::before {
     content: ""; position: absolute; inset: 7%; border-radius: 12px; z-index: 1;
     pointer-events: none; animation: skillPulse 760ms ease-out both;
@@ -413,7 +425,10 @@ const INVOKER_RECIPES = {
   "EEW": { id: "METEOR", name: "Chaos Meteor", mana: 140, cd: 3, file: FILES.METEOR },
   "QWW": { id: "TORNADO", name: "Tornado", mana: 120, cd: 3, file: FILES.TORNADO },
   "QQW": { id: "GW", name: "Ghost Walk", mana: 100, cd: 3, file: FILES.GW },
-  "QQQ": { id: "CS", name: "Cold Snap", mana: 90, cd: 2, file: FILES.CS }
+  "QQQ": { id: "CS", name: "Cold Snap", mana: 90, cd: 2, file: FILES.CS },
+  "EWW": { id: "ALACRITY", name: "Alacrity", mana: 100, cd: 3, file: FILES.E },
+  "EEQ": { id: "FORGE", name: "Forge Spirit", mana: 125, cd: 4, file: FILES.E },
+  "EQQ": { id: "ICEWALL", name: "Ice Wall", mana: 100, cd: 4, file: FILES.CS }
 };
 
 const FILE_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
@@ -450,6 +465,7 @@ let actionSequence = 0;
 let lastProcessedActionId = null;
 let boardAnimation = null;
 let boardAnimationTimer = null;
+let iceWallDirection = "forward";
 
 function triggerBoardAnimation(animation, shouldRender = true) {
   boardAnimation = animation ? { ...animation, createdAt: Date.now() } : null;
@@ -664,7 +680,7 @@ function isValidNetworkState(netState) {
   if (!Array.isArray(netState.board) || netState.board.length !== 8) return false;
   if (netState.turn !== "w" && netState.turn !== "b") return false;
   if (!(netState.winner === null || netState.winner === "w" || netState.winner === "b")) return false;
-  if (typeof netState.log !== "string" || !Array.isArray(netState.sunstrikes)) return false;
+  if (typeof netState.log !== "string" || !Array.isArray(netState.sunstrikes) || !Array.isArray(netState.iceWalls || [])) return false;
 
   const heroCount = { w: 0, b: 0 };
   const numericNonNegative = value => Number.isFinite(value) && value >= 0;
@@ -676,14 +692,14 @@ function isValidNetworkState(netState) {
       if (piece.color !== "w" && piece.color !== "b") return false;
       if (!["P", "R", "N", "B", "Q", "H"].includes(piece.type)) return false;
       if (!Number.isFinite(piece.hp) || piece.hp <= 0 || !Number.isFinite(piece.maxHp) || piece.maxHp <= 0 || piece.hp > piece.maxHp) return false;
-      if (!numericNonNegative(piece.atk) || !numericNonNegative(piece.stunned) || !numericNonNegative(piece.coldSnap) || !numericNonNegative(piece.burn)) return false;
+      if (!numericNonNegative(piece.atk) || !numericNonNegative(piece.stunned) || !numericNonNegative(piece.coldSnap) || !numericNonNegative(piece.burn) || !numericNonNegative(piece.disarmed || 0) || !numericNonNegative(piece.alacrityTurns || 0) || !numericNonNegative(piece.alacrityBonus || 0)) return false;
       if (piece.type === "H") {
         heroCount[piece.color]++;
         if (!HERO_BASE[piece.heroKey]) return false;
         if (!Number.isFinite(piece.mana) || piece.mana < 0 || !Number.isFinite(piece.maxMana) || piece.maxMana <= 0 || piece.mana > piece.maxMana) return false;
         if (!numericNonNegative(piece.invis) || !numericNonNegative(piece.turnCount)) return false;
         if (!piece.cds || typeof piece.cds !== "object") return false;
-        for (const key of ["s1", "s2", "SS", "METEOR", "TORNADO", "GW", "CS"]) {
+        for (const key of ["s1", "s2", "SS", "METEOR", "TORNADO", "GW", "CS", "ALACRITY", "FORGE", "ICEWALL"]) {
           if (!numericNonNegative(piece.cds[key])) return false;
         }
         if (!Array.isArray(piece.orbs) || piece.orbs.length !== 3 || !piece.orbs.every(o => ["Q", "W", "E"].includes(o))) return false;
@@ -694,6 +710,10 @@ function isValidNetworkState(netState) {
   if (netState.winner === null && (heroCount.w !== 1 || heroCount.b !== 1)) return false;
   if (netState.winner === "w" && (heroCount.w !== 1 || heroCount.b !== 0)) return false;
   if (netState.winner === "b" && (heroCount.b !== 1 || heroCount.w !== 0)) return false;
+  for (const wall of (netState.iceWalls || [])) {
+    if (!wall || !Array.isArray(wall.cells) || wall.cells.length !== 4 || !Number.isInteger(wall.turns) || wall.turns < 1 || !["w", "b"].includes(wall.owner)) return false;
+    if (!wall.cells.every(pos => pos && Number.isInteger(pos.r) && Number.isInteger(pos.c) && pos.r >= 0 && pos.r < 8 && pos.c >= 0 && pos.c < 8)) return false;
+  }
   for (const strike of netState.sunstrikes) {
     if (!strike || !Number.isInteger(strike.r) || !Number.isInteger(strike.c) || strike.r < 0 || strike.r > 7 || strike.c < 0 || strike.c > 7) return false;
     if ((strike.color !== "w" && strike.color !== "b") || !Number.isInteger(strike.turns) || strike.turns < 1) return false;
@@ -773,9 +793,12 @@ function createPiece(color, type, heroKey = null) {
       stunned: 0,
       invis: 0,
       coldSnap: 0,
+      disarmed: 0,
+      alacrityTurns: 0,
+      alacrityBonus: 0,
       burn: 0,
       turnCount: 0,
-      cds: { s1: 0, s2: 0, SS: 0, METEOR: 0, TORNADO: 0, GW: 0, CS: 0 },
+      cds: { s1: 0, s2: 0, SS: 0, METEOR: 0, TORNADO: 0, GW: 0, CS: 0, ALACRITY: 0, FORGE: 0, ICEWALL: 0 },
       orbs: ["E", "E", "E"],
       invoked: ["SS", "METEOR"]
     };
@@ -787,6 +810,9 @@ function createPiece(color, type, heroKey = null) {
     atk: s.atk,
     stunned: 0,
     coldSnap: 0,
+    disarmed: 0,
+    alacrityTurns: 0,
+    alacrityBonus: 0,
     burn: 0
   };
 }
@@ -804,6 +830,7 @@ function initMatch() {
     board,
     turn: "w",
     sunstrikes: [],
+    iceWalls: [],
     log: "Матч начался! Ход Белых.",
     winner: null
   };
@@ -815,7 +842,7 @@ function initMatch() {
 
 function syncState() {
   if (mode === "online" && mySide === "w") {
-    sendNetMsg({ type: "STATE", state });
+    sendNetMsg({ type: "STATE", state, animation: boardAnimation });
   }
 }
 
@@ -845,6 +872,24 @@ function isMyTurn() {
 // ==========================================
 // ОТРИСОВКА ИНТЕРФЕЙСА, КООРДИНАТ И ТУМАНА ВОЙНЫ
 // ==========================================
+function isWallAt(r, c) {
+  return (state?.iceWalls || []).some(w => w.cells.some(pos => pos.r === r && pos.c === c));
+}
+function getIceWallCells(hr, hc, direction) {
+  let cells = [];
+  if (direction === "up" || direction === "down") {
+    const row = hr + (direction === "up" ? -1 : 1);
+    if (row < 0 || row > 7) return [];
+    const start = Math.max(0, Math.min(4, hc - 2));
+    cells = Array.from({length:4}, (_,i)=>({r:row,c:start+i}));
+  } else if (direction === "left" || direction === "right") {
+    const col = hc + (direction === "left" ? -1 : 1);
+    if (col < 0 || col > 7) return [];
+    const start = Math.max(0, Math.min(4, hr - 2));
+    cells = Array.from({length:4}, (_,i)=>({r:start+i,c:col}));
+  }
+  return cells;
+}
 function renderAll() {
   if (!state) return;
   const viewer = activeControlSide();
@@ -890,6 +935,14 @@ function renderAll() {
       const c = flip ? 7 - j : j;
       const cell = document.createElement("div");
       cell.className = "cell " + ((r + c) % 2 === 0 ? "light" : "dark");
+      if (isWallAt(r,c)) cell.classList.add("ice-wall-cell");
+      if (castSkill === "ICEWALL" && state.turn === viewer) {
+        const inv = getHero(state.turn);
+        if (inv) {
+          const preview = getIceWallCells(inv.r, inv.c, iceWallDirection);
+          if (preview.some(pos=>pos.r===r && pos.c===c) && !state.board[r][c]) cell.classList.add("wall-preview");
+        }
+      }
 
       if (j === 0) {
         const rankEl = document.createElement("span");
@@ -962,10 +1015,10 @@ function renderAll() {
           hpWrap.appendChild(hpFill);
           cell.appendChild(hpWrap);
 
-          if (p.stunned > 0 || p.coldSnap > 0 || p.burn > 0) {
+          if (p.stunned > 0 || p.coldSnap > 0 || p.disarmed > 0 || p.alacrityTurns > 0 || p.burn > 0) {
             const badge = document.createElement("div");
             badge.className = "status-badge";
-            badge.innerText = (p.stunned > 0 ? "💫" : "") + (p.coldSnap > 0 ? "❄️" : "") + (p.burn > 0 ? "🔥" : "");
+            badge.innerText = (p.stunned > 0 ? "💫" : "") + (p.disarmed > 0 ? "🧊" : "") + (p.alacrityTurns > 0 ? "⚡" : "") + (p.burn > 0 ? "🔥" : "");
             cell.appendChild(badge);
           }
         }
@@ -1052,7 +1105,7 @@ function renderControls(viewer) {
     h.invoked.forEach(sKey => {
       const sp = Object.values(INVOKER_RECIPES).find(x => x.id === sKey);
       const cd = h.cds[sKey] || 0;
-      const disabled = !canAct || h.mana < sp.mana || cd > 0;
+      const disabled = !canAct || h.mana < sp.mana || cd > 0 || (sKey === "FORGE" && !getForgeSpawnCell(hObj.r,hObj.c,viewer));
       const activeCls = castSkill === sKey ? "active-cast" : "";
       html += `
         <button class="skill-btn ${activeCls}" onclick="toggleCast('${sKey}')" ${disabled ? "disabled" : ""}>
@@ -1104,6 +1157,9 @@ function renderControls(viewer) {
   }
   html += `</div>`;
 
+  if (castSkill === "ICEWALL") {
+    html += `<div class="icewall-controls"><button onclick="setIceWallDirection('up')" title="Вверх">↑</button><button onclick="setIceWallDirection('left')" title="Влево">←</button><button onclick="setIceWallDirection('down')" title="Вниз">↓</button><button onclick="setIceWallDirection('right')" title="Вправо">→</button><button class="wall-cast" onclick="castIceWall()">Поставить стену</button></div>`;
+  }
   if (castSkill) {
     html += `<button class="btn" style="padding:6px; font-size:12px;" onclick="cancelCast()">❌ Отменить выбор цели</button>`;
   }
@@ -1129,6 +1185,14 @@ function dispatchAction(payload) {
   }
 }
 
+function getForgeSpawnCell(hr,hc,color) {
+  const dir = color === "w" ? -1 : 1;
+  const r = hr + dir;
+  if (r < 0 || r > 7) return null;
+  const cols = [hc,hc-1,hc+1].filter(c=>c>=0&&c<8);
+  for (const c of cols) if (!state.board[r][c] && !isWallAt(r,c)) return {r,c};
+  return null;
+}
 function validateAction(act) {
   if (!state || !act || typeof act !== "object" || state.winner) return false;
   const hObj = getHero(state.turn);
@@ -1144,6 +1208,7 @@ function validateAction(act) {
   }
 
   if (h.stunned > 0) return false;
+  if (h.disarmed > 0 && ((act.type === "CAST" && act.skill !== "ALACRITY") || act.type === "INSTANT" || act.type === "ICEWALL")) return false;
 
   if (act.type === "ORB") {
     return h.heroKey === "INV" && Array.isArray(h.orbs) && h.orbs.length === 3 && ["Q", "W", "E"].includes(act.orb);
@@ -1157,15 +1222,25 @@ function validateAction(act) {
 
   if (act.type === "INSTANT") {
     if (act.skill === "GW") return h.heroKey === "INV" && Array.isArray(h.invoked) && h.invoked.includes("GW") && h.mana >= 100 && h.cds.GW === 0;
+    if (act.skill === "FORGE") {
+      if (h.heroKey !== "INV" || !h.invoked.includes("FORGE") || h.mana < 125 || h.cds.FORGE > 0) return false;
+      return getForgeSpawnCell(hObj.r,hObj.c,state.turn) !== null;
+    }
     if (act.skill === "REQUIEM") return h.heroKey === "SF" && h.mana >= 150 && h.cds.s2 === 0;
     return false;
+  }
+
+  if (act.type === "ICEWALL") {
+    if (h.heroKey !== "INV" || !h.invoked.includes("ICEWALL") || h.mana < 100 || h.cds.ICEWALL > 0 || !["up","down","left","right"].includes(act.direction)) return false;
+    const cells = getIceWallCells(hObj.r,hObj.c,act.direction);
+    return cells.length === 4 && cells.every(pos => !state.board[pos.r][pos.c] && !isWallAt(pos.r,pos.c));
   }
 
   if (act.type === "CAST") {
     if (!Number.isInteger(act.r) || !Number.isInteger(act.c) || act.r < 0 || act.r > 7 || act.c < 0 || act.c > 7) return false;
     const requirements = {
       SS: ["INV", 110, "SS"], METEOR: ["INV", 140, "METEOR"],
-      TORNADO: ["INV", 120, "TORNADO"], CS: ["INV", 90, "CS"],
+      TORNADO: ["INV", 120, "TORNADO"], CS: ["INV", 90, "CS"], ALACRITY: ["INV",100,"ALACRITY"],
       RAZE: ["SF", 75, "s1"], BLAST: ["WK", 100, "s1"]
     };
     const req = requirements[act.skill];
@@ -1209,12 +1284,28 @@ function handleRemoteAction(act, fromRemote = false) {
     syncState(); renderAll();
   } else if (act.type === "INSTANT") {
     executeInstantSkill(act.skill);
+  } else if (act.type === "ICEWALL") {
+    executeIceWall(act.direction);
   } else if (act.type === "CAST") {
     executeTargetSkill(act.skill, act.r, act.c);
   } else if (act.type === "MOVE") {
     executeMove(act.r1, act.c1, act.r2, act.c2);
   }
   return true;
+}
+function setIceWallDirection(direction) {
+  if (!["up","down","left","right"].includes(direction)) return;
+  const flipped = mode === "online" && mySide === "b";
+  iceWallDirection = flipped
+    ? ({up:"down",down:"up",left:"right",right:"left"}[direction])
+    : direction;
+  renderAll();
+}
+function castIceWall() {
+  if (!isMyTurn() || castSkill !== "ICEWALL") return;
+  const direction = iceWallDirection;
+  castSkill = null;
+  dispatchAction({type:"ICEWALL", direction});
 }
 function toggleInvokerHelp() {
   invokerHelpOpen = !invokerHelpOpen;
@@ -1233,8 +1324,8 @@ function pressInvoke() {
 
 function toggleCast(skillId) {
   if (!isMyTurn()) return;
-  if (skillId === "GW") {
-    dispatchAction({ type: "INSTANT", skill: "GW" });
+  if (skillId === "GW" || skillId === "FORGE") {
+    dispatchAction({ type: "INSTANT", skill: skillId });
     return;
   }
   selected = null;
@@ -1337,6 +1428,7 @@ function getValidMoves(r1, c1) {
       if (r1 === r2 && c1 === c2) continue;
       const target = state.board[r2][c2];
       if (target && target.color === p.color) continue;
+      const wallTarget = isWallAt(r2,c2);
 
       const dr = r2 - r1, dc = c2 - c1;
       const ar = Math.abs(dr), ac = Math.abs(dc);
@@ -1344,10 +1436,10 @@ function getValidMoves(r1, c1) {
       if (p.type === "P") {
         const dir = p.color === "w" ? -1 : 1;
         const startRow = p.color === "w" ? 6 : 1;
-        if (dc === 0 && !target) {
+        if (dc === 0 && (!target || wallTarget)) {
           if (dr === dir) moves.push({ r: r2, c: c2 });
-          if (r1 === startRow && dr === 2 * dir && !state.board[r1 + dir][c1]) moves.push({ r: r2, c: c2 });
-        } else if (ac === 1 && dr === dir && target) {
+          if (r1 === startRow && dr === 2 * dir && !state.board[r1 + dir][c1] && !isWallAt(r1 + dir,c1)) moves.push({ r: r2, c: c2 });
+        } else if (ac === 1 && dr === dir && (target || wallTarget)) {
           moves.push({ r: r2, c: c2 });
         }
       } else if (p.type === "N") {
@@ -1362,7 +1454,7 @@ function getValidMoves(r1, c1) {
         const sr = Math.sign(dr), sc = Math.sign(dc);
         let cr = r1 + sr, cc = c1 + sc, blocked = false;
         while (cr !== r2 || cc !== c2) {
-          if (state.board[cr][cc]) { blocked = true; break; }
+          if (state.board[cr][cc] || isWallAt(cr,cc)) { blocked = true; break; }
           cr += sr; cc += sc;
         }
         if (!blocked) moves.push({ r: r2, c: c2 });
@@ -1377,7 +1469,7 @@ function isClearSkillPath(r1, c1, r2, c2) {
   const sr = Math.sign(dr), sc = Math.sign(dc);
   let r = r1 + sr, c = c1 + sc;
   while (r !== r2 || c !== c2) {
-    if (state.board[r][c]) return false;
+    if (state.board[r][c] || isWallAt(r,c)) return false;
     r += sr;
     c += sc;
   }
@@ -1401,6 +1493,8 @@ function getCastTargets(skillId) {
         if (Math.max(ar, ac) <= 4) targets.push({ r, c });
       } else if (skillId === "METEOR" || skillId === "TORNADO") {
         if (Math.max(ar, ac) === 1) targets.push({ r, c });
+      } else if (skillId === "ALACRITY") {
+        if (t && t.color === state.turn && t.alacrityTurns <= 0) targets.push({r,c});
       } else if (skillId === "CS") {
         if (t && t.color !== state.turn && !(t.type === "H" && t.invis > 0)) targets.push({ r, c });
       } else if (skillId === "RAZE") {
@@ -1449,7 +1543,19 @@ function executeInstantSkill(skillId) {
     h.mana -= 100;
     h.cds.GW = 3;
     h.invis = 2;
-    state.log = "👻 Invoker ушёл в невидимость (Ghost Walk)!";
+    state.log = "👻 Invoker ушёл в невидимость (Ghost Walk)! Ход сохранён.";
+    syncState(); renderAll();
+    return;
+  } else if (skillId === "FORGE") {
+    const spawn = getForgeSpawnCell(hr,hc,state.turn);
+    if (!spawn) return;
+    h.mana -= 125;
+    h.cds.FORGE = 4;
+    const spirit = createPiece(state.turn,"P");
+    spirit.atk = 250;
+    state.board[spawn.r][spawn.c] = spirit;
+    triggerBoardAnimation({type:"skill",skill:"INVOKE",cells:[spawn]},false);
+    state.log = `🔥 Forge Spirit призван на ${cellName(spawn.r,spawn.c)} (250 ATK)!`;
   } else if (skillId === "REQUIEM") {
     const requiemCells = [];
     h.mana -= 150;
@@ -1477,6 +1583,18 @@ function executeInstantSkill(skillId) {
     }
     triggerBoardAnimation({ type: "skill", skill: "REQUIEM", cells: requiemCells.length ? requiemCells : [{ r: hr, c: hc }] }, false);
   }
+  endTurn();
+}
+
+function executeIceWall(direction) {
+  const hObj = getHero(state.turn);
+  if (!hObj || !validateAction({type:"ICEWALL",direction})) return;
+  const {p:h,r:hr,c:hc}=hObj;
+  const cells=getIceWallCells(hr,hc,direction);
+  h.mana -= 100; h.cds.ICEWALL = 4; h.invis = 0;
+  state.iceWalls.push({cells,owner:state.turn,turns:3});
+  triggerBoardAnimation({type:"skill",skill:"CS",cells},false);
+  state.log = `🧊 Ice Wall: ледяная стена из 4 клеток (${direction})!`;
   endTurn();
 }
 
@@ -1525,8 +1643,16 @@ function executeTargetSkill(skillId, r, c) {
   } else if (skillId === "CS") {
     h.mana -= 90;
     h.cds.CS = 2;
-    state.board[r][c].coldSnap = 3;
-    state.log = `❄️ Cold Snap наложен на ${cellName(r, c)}!`;
+    state.board[r][c].stunned = 2;
+    state.log = `💫 Cold Snap оглушил фигуру на 1 ход (${cellName(r,c)})!`;
+  } else if (skillId === "ALACRITY") {
+    const ally = state.board[r][c];
+    h.mana -= 100; h.cds.ALACRITY = 3;
+    const bonus = Math.max(1, Math.round(ally.atk * 0.25));
+    ally.atk += bonus;
+    ally.alacrityBonus = (ally.alacrityBonus || 0) + bonus;
+    ally.alacrityTurns = 3;
+    state.log = `⚡ Alacrity: ${cellName(r,c)} получает +25% атаки на 2 хода!`;
   } else if (skillId === "RAZE") {
     h.mana -= 75;
     h.cds.s1 = 2;
@@ -1550,11 +1676,15 @@ function executeMove(r1, c1, r2, c2) {
   if (!validateAction({ type: "MOVE", r1, c1, r2, c2 })) return;
   const attacker = state.board[r1][c1];
   const target = state.board[r2][c2];
-  if (attacker.coldSnap > 0) {
-    triggerBoardAnimation({ type: "skill", skill: "CS", cells: [{ r: r1, c: c1 }] }, false);
-    attacker.coldSnap = 0;
-    state.log = `❄️ Сработал Cold Snap на ${cellName(r1, c1)}!`;
-    applyDamage(r1, c1, 150, "Cold Snap");
+  if (isWallAt(r2,c2)) {
+    attacker.disarmed = 2;
+    triggerBoardAnimation({type:"skill",skill:"CS",cells:[{r:r2,c:c2},{r:r1,c:c1}]},false);
+    state.log = `🧊 ${cellName(r1,c1)} наткнулась на Ice Wall и заморожена: двигаться можно, атаковать нельзя!`;
+    endTurn();
+    return;
+  }
+  if (attacker.disarmed > 0 && target) {
+    state.log = `🧊 Фигура на ${cellName(r1,c1)} заморожена и не может атаковать!`;
     endTurn();
     return;
   }
@@ -1593,6 +1723,7 @@ function endTurn() {
   for (const ss of state.sunstrikes) {
     if (ss.turns - 1 <= 0) {
       const t = state.board[ss.r][ss.c];
+      triggerBoardAnimation({type:"skill",skill:"SS",cells:[{r:ss.r,c:ss.c}]},false);
       if (t && t.color !== ss.color) {
         applyDamage(ss.r, ss.c, 280, "☀️ Sun Strike");
       } else {
@@ -1614,6 +1745,7 @@ function endTurn() {
   }
 
   state.turn = state.turn === "w" ? "b" : "w";
+  state.iceWalls = (state.iceWalls || []).map(w => ({...w,turns:w.turns-1})).filter(w=>w.turns>0);
 
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
@@ -1622,6 +1754,14 @@ function endTurn() {
       if (p.color === state.turn) {
         if (p.stunned > 0) p.stunned--;
         if (p.coldSnap > 0) p.coldSnap--;
+        if (p.disarmed > 0) p.disarmed--;
+        if (p.alacrityTurns > 0) {
+          p.alacrityTurns--;
+          if (p.alacrityTurns === 0 && p.alacrityBonus > 0) {
+            p.atk = Math.max(1,p.atk-p.alacrityBonus);
+            p.alacrityBonus = 0;
+          }
+        }
         if (p.burn > 0) {
           p.burn--;
           applyDamage(r, c, 50, "🔥 Горение");
