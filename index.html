@@ -133,6 +133,43 @@
   .cell.valid::after { background: var(--valid-sq); }
   .cell.cast-target::after { background: var(--cast-sq); border: 1px dashed #ff7b72; }
 
+  /* Ходы и способности: короткие анимации, не блокирующие управление. */
+  .piece-move-anim { animation: pieceMoveIn 420ms cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes pieceMoveIn {
+    from { transform: translate(var(--move-from-x, 0px), var(--move-from-y, 0px)) scale(.78); opacity: .35; }
+    70% { transform: translate(0, 0) scale(1.08); opacity: 1; }
+    to { transform: translate(0, 0) scale(1); opacity: 1; }
+  }
+  .piece-hit-anim { animation: pieceHit 520ms ease-out both; }
+  @keyframes pieceHit {
+    0%, 100% { transform: translateX(0) scale(1); filter: drop-shadow(0 0 0 transparent); }
+    18% { transform: translateX(-4px) scale(1.08); filter: drop-shadow(0 0 8px #ff6b4a); }
+    38% { transform: translateX(4px) scale(.96); }
+    58% { transform: translateX(-2px) scale(1.04); }
+    78% { transform: translateX(2px) scale(1); }
+  }
+  .cell.effect-cell::before {
+    content: ""; position: absolute; inset: 7%; border-radius: 12px; z-index: 1;
+    pointer-events: none; animation: skillPulse 760ms ease-out both;
+  }
+  .cell.effect-SS::before { background: radial-gradient(circle, rgba(255,220,80,.9), rgba(255,130,20,.18) 65%, transparent 72%); }
+  .cell.effect-METEOR::before, .cell.effect-RAZE::before { background: radial-gradient(circle, rgba(255,95,45,.9), rgba(255,35,20,.16) 68%, transparent 74%); }
+  .cell.effect-TORNADO::before { background: radial-gradient(circle, rgba(125,220,255,.85), rgba(80,160,255,.14) 68%, transparent 74%); }
+  .cell.effect-CS::before { background: radial-gradient(circle, rgba(145,225,255,.95), rgba(80,180,255,.16) 68%, transparent 74%); }
+  .cell.effect-BLAST::before, .cell.effect-REQUIEM::before { background: radial-gradient(circle, rgba(210,110,255,.9), rgba(120,50,220,.16) 68%, transparent 74%); }
+  .cell.effect-ATTACK::before { background: radial-gradient(circle, rgba(255,100,70,.88), rgba(220,45,35,.14) 68%, transparent 74%); }
+  .cell.effect-GW::before, .cell.effect-ORB::before, .cell.effect-INVOKE::before { background: radial-gradient(circle, rgba(100,220,170,.8), rgba(60,180,140,.12) 68%, transparent 74%); }
+  @keyframes skillPulse {
+    0% { opacity: 0; transform: scale(.25) rotate(0deg); }
+    28% { opacity: 1; transform: scale(1.15) rotate(35deg); }
+    100% { opacity: 0; transform: scale(1.7) rotate(80deg); }
+  }
+  .board-wrap.effect-flash { animation: boardFlash 520ms ease-out; }
+  @keyframes boardFlash { 0%,100% { box-shadow: inset 0 0 0 0 transparent; } 35% { box-shadow: inset 0 0 28px 4px rgba(255,190,80,.48); } }
+  @media (prefers-reduced-motion: reduce) {
+    .piece-move-anim, .piece-hit-anim, .cell.effect-cell::before, .board-wrap.effect-flash { animation-duration: 1ms !important; }
+  }
+
   .coord-rank {
     position: absolute;
     top: 2px;
@@ -411,6 +448,22 @@ let actionLock = false;
 let pendingActionId = null;
 let actionSequence = 0;
 let lastProcessedActionId = null;
+let boardAnimation = null;
+let boardAnimationTimer = null;
+
+function triggerBoardAnimation(animation, shouldRender = true) {
+  boardAnimation = animation ? { ...animation, createdAt: Date.now() } : null;
+  if (boardAnimationTimer) clearTimeout(boardAnimationTimer);
+  if (!boardAnimation) return;
+  const activeAnimation = boardAnimation;
+  boardAnimationTimer = setTimeout(() => {
+    if (boardAnimation === activeAnimation) {
+      boardAnimation = null;
+      if (state && document.getElementById("screen-game") && !document.getElementById("screen-game").classList.contains("hidden")) renderAll();
+    }
+  }, 1050);
+  if (shouldRender && state) renderAll();
+}
 
 function genCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -455,7 +508,7 @@ function connectMqtt(code, isHost, onReady) {
           sendNetMsg({ type: "JOIN" });
         } else if (remoteClientId && state) {
           // Если переподключился ведущий, оставшийся в сети гость тоже получает свежую доску.
-          sendNetMsg({ type: "STATE", state });
+          sendNetMsg({ type: "STATE", state, animation: boardAnimation });
         }
       });
     });
@@ -561,7 +614,7 @@ function handleNetMsg(msg) {
       sendNetMsg({ type: "HOST", host: myClientId });
       if (picks.w) sendNetMsg({ type: "PICK", side: "w", hero: picks.w });
       // Важно при переподключении: новый или вернувшийся гость получает текущую доску.
-      if (state) sendNetMsg({ type: "STATE", state });
+      if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
       return;
     }
     if (msg.sender !== remoteClientId) return;
@@ -570,16 +623,16 @@ function handleNetMsg(msg) {
       updatePickUI();
       if (picks.w && picks.b) initMatch();
     } else if (msg.type === "RESYNC") {
-      if (state) sendNetMsg({ type: "STATE", state });
+      if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
     } else if (msg.type === "ACTION") {
       const actionId = typeof msg.actionId === "string" ? msg.actionId : null;
       if (actionId && actionId === lastProcessedActionId) {
-        if (state) sendNetMsg({ type: "STATE", state });
+        if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
         return;
       }
       if (!state || state.turn !== "b" || state.winner) {
         console.warn("Отклонено сетевое действие: сейчас не ход чёрных.");
-        if (state) sendNetMsg({ type: "STATE", state });
+        if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
         return;
       }
       const accepted = handleRemoteAction(msg.payload, true);
@@ -597,6 +650,7 @@ function handleNetMsg(msg) {
       state = msg.state;
       selected = null;
       castSkill = null;
+      triggerBoardAnimation(msg.animation || null, false);
       actionLock = false;
       pendingActionId = null;
       showGameScreen();
@@ -817,6 +871,7 @@ function renderAll() {
 
   const boardEl = document.getElementById("board");
   boardEl.innerHTML = "";
+  boardEl.classList.toggle("effect-flash", !!(boardAnimation && boardAnimation.type === "skill"));
   const flip = (mode === "online" && mySide === "b");
 
   if (selected) {
@@ -852,6 +907,10 @@ function renderAll() {
       if (selected && selected.r === r && selected.c === c) cell.classList.add("selected");
       if (validMoves.some(m => m.r === r && m.c === c)) cell.classList.add("valid");
       if (castTargets.some(t => t.r === r && t.c === c)) cell.classList.add("cast-target");
+      const animatedCell = boardAnimation && Array.isArray(boardAnimation.cells) && boardAnimation.cells.some(pos => pos.r === r && pos.c === c);
+      if (animatedCell && boardAnimation.type === "skill") {
+        cell.classList.add("effect-cell", "effect-" + boardAnimation.skill);
+      }
 
       cell.onclick = () => onCellClick(r, c);
 
@@ -863,11 +922,35 @@ function renderAll() {
             const img = document.createElement("img");
             img.src = assetUrl(HERO_BASE[p.heroKey].file);
             img.className = `hero-token side-${p.color}` + (p.invis > 0 ? " invis" : "");
+            if (boardAnimation && boardAnimation.type === "move" && boardAnimation.to.r === r && boardAnimation.to.c === c) {
+              const fromCol = flip ? 7 - boardAnimation.from.c : boardAnimation.from.c;
+              const toCol = flip ? 7 - c : c;
+              const fromRow = flip ? 7 - boardAnimation.from.r : boardAnimation.from.r;
+              const toRow = flip ? 7 - r : r;
+              const unit = boardEl.clientWidth / 8;
+              img.classList.add("piece-move-anim");
+              img.style.setProperty("--move-from-x", ((fromCol - toCol) * unit) + "px");
+              img.style.setProperty("--move-from-y", ((fromRow - toRow) * unit) + "px");
+            } else if (animatedCell && boardAnimation && boardAnimation.type === "skill") {
+              img.classList.add("piece-hit-anim");
+            }
             cell.appendChild(img);
           } else {
             const span = document.createElement("span");
             span.className = `piece-emoji piece-${p.color}`;
             span.innerText = PIECE_STATS[p.type][p.color];
+            if (boardAnimation && boardAnimation.type === "move" && boardAnimation.to.r === r && boardAnimation.to.c === c) {
+              const fromCol = flip ? 7 - boardAnimation.from.c : boardAnimation.from.c;
+              const toCol = flip ? 7 - c : c;
+              const fromRow = flip ? 7 - boardAnimation.from.r : boardAnimation.from.r;
+              const toRow = flip ? 7 - r : r;
+              const unit = boardEl.clientWidth / 8;
+              span.classList.add("piece-move-anim");
+              span.style.setProperty("--move-from-x", ((fromCol - toCol) * unit) + "px");
+              span.style.setProperty("--move-from-y", ((fromRow - toRow) * unit) + "px");
+            } else if (animatedCell && boardAnimation && boardAnimation.type === "skill") {
+              span.classList.add("piece-hit-anim");
+            }
             cell.appendChild(span);
           }
 
@@ -1111,11 +1194,13 @@ function handleRemoteAction(act, fromRemote = false) {
   const h = hObj.p;
 
   if (act.type === "ORB") {
+    triggerBoardAnimation({ type: "skill", skill: "ORB", cells: [{ r: hObj.r, c: hObj.c }] }, false);
     h.orbs.shift();
     h.orbs.push(act.orb);
     state.log = `Сферы Invoker: ${h.orbs.join("")}.`;
     syncState(); renderAll();
   } else if (act.type === "INVOKE") {
+    triggerBoardAnimation({ type: "skill", skill: "INVOKE", cells: [{ r: hObj.r, c: hObj.c }] }, false);
     const sorted = [...h.orbs].sort().join("");
     const recipe = INVOKER_RECIPES[sorted];
     h.invoked.pop();
@@ -1360,11 +1445,13 @@ function executeInstantSkill(skillId) {
   const { p: h, r: hr, c: hc } = hObj;
 
   if (skillId === "GW") {
+    triggerBoardAnimation({ type: "skill", skill: "GW", cells: [{ r: hr, c: hc }] }, false);
     h.mana -= 100;
     h.cds.GW = 3;
     h.invis = 2;
     state.log = "👻 Invoker ушёл в невидимость (Ghost Walk)!";
   } else if (skillId === "REQUIEM") {
+    const requiemCells = [];
     h.mana -= 150;
     h.cds.s2 = 4;
     h.invis = 0;
@@ -1376,6 +1463,7 @@ function executeInstantSkill(skillId) {
         if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
           const t = state.board[nr][nc];
           if (t && t.color !== state.turn) {
+            requiemCells.push({ r: nr, c: nc });
             const dist = Math.max(Math.abs(dr), Math.abs(dc));
             if (dist === 1) {
               t.stunned = 2;
@@ -1387,6 +1475,7 @@ function executeInstantSkill(skillId) {
         }
       }
     }
+    triggerBoardAnimation({ type: "skill", skill: "REQUIEM", cells: requiemCells.length ? requiemCells : [{ r: hr, c: hc }] }, false);
   }
   endTurn();
 }
@@ -1396,6 +1485,7 @@ function executeTargetSkill(skillId, r, c) {
   if (!hObj || !validateAction({ type: "CAST", skill: skillId, r, c })) return;
   const { p: h, r: hr, c: hc } = hObj;
   h.invis = 0;
+  triggerBoardAnimation({ type: "skill", skill: skillId, cells: [{ r, c }] }, false);
 
   if (skillId === "SS") {
     h.mana -= 110;
@@ -1406,26 +1496,32 @@ function executeTargetSkill(skillId, r, c) {
     h.mana -= 140;
     h.cds.METEOR = 3;
     const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
+    const meteorPath = [];
     state.log = "☄️ Invoker призвал Chaos Meteor!";
     for (let step = 1; step <= 3; step++) {
       const nr = hr + dr * step, nc = hc + dc * step;
+      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) meteorPath.push({ r: nr, c: nc });
       if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && state.board[nr][nc] && state.board[nr][nc].color !== state.turn) {
         state.board[nr][nc].burn = 2;
         applyDamage(nr, nc, 220, "Meteor");
       }
     }
+    triggerBoardAnimation({ type: "skill", skill: "METEOR", cells: meteorPath.length ? meteorPath : [{ r, c }] }, false);
   } else if (skillId === "TORNADO") {
     h.mana -= 120;
     h.cds.TORNADO = 3;
     const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
+    const tornadoPath = [];
     state.log = "🌪 Invoker запустил Tornado!";
     for (let step = 1; step <= 4; step++) {
       const nr = hr + dr * step, nc = hc + dc * step;
+      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) tornadoPath.push({ r: nr, c: nc });
       if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && state.board[nr][nc] && state.board[nr][nc].color !== state.turn) {
         state.board[nr][nc].stunned = 2;
         applyDamage(nr, nc, 140, "Tornado");
       }
     }
+    triggerBoardAnimation({ type: "skill", skill: "TORNADO", cells: tornadoPath.length ? tornadoPath : [{ r, c }] }, false);
   } else if (skillId === "CS") {
     h.mana -= 90;
     h.cds.CS = 2;
@@ -1454,8 +1550,8 @@ function executeMove(r1, c1, r2, c2) {
   if (!validateAction({ type: "MOVE", r1, c1, r2, c2 })) return;
   const attacker = state.board[r1][c1];
   const target = state.board[r2][c2];
-
   if (attacker.coldSnap > 0) {
+    triggerBoardAnimation({ type: "skill", skill: "CS", cells: [{ r: r1, c: c1 }] }, false);
     attacker.coldSnap = 0;
     state.log = `❄️ Сработал Cold Snap на ${cellName(r1, c1)}!`;
     applyDamage(r1, c1, 150, "Cold Snap");
@@ -1469,6 +1565,7 @@ function executeMove(r1, c1, r2, c2) {
   if (target) {
     applyDamage(r2, c2, attacker.atk, "Атака");
     if (!state.board[r2][c2]) {
+      triggerBoardAnimation({ type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
       state.board[r2][c2] = attacker;
       state.board[r1][c1] = null;
       if (attacker.type === "H") {
@@ -1480,8 +1577,11 @@ function executeMove(r1, c1, r2, c2) {
           state.log += " (+100 HP вампиризм)";
         }
       }
+    } else {
+      triggerBoardAnimation({ type: "skill", skill: "ATTACK", cells: [{ r: r2, c: c2 }] }, false);
     }
   } else {
+    triggerBoardAnimation({ type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
     state.board[r2][c2] = attacker;
     state.board[r1][c1] = null;
   }
