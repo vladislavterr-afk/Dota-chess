@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Dota Chess Mini App</title>
 <script src="https://telegram.org/js/telegram-web-app.js" async></script>
-<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<script async src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <style>
   :root {
     --bg: #121418;
@@ -287,6 +287,32 @@
     background: #0d1117; padding: 10px; border-radius: 8px; border: 1px dashed #58a6ff;
     color: #58a6ff; margin: 8px 0; cursor: pointer;
   }
+body{background:radial-gradient(ellipse at 50% 0%,#242e40,transparent 58%),#0d1016}
+#screen-lobby{margin-top:clamp(4px,4vh,44px);padding:18px;background:#151b25;border-color:#323d4d}
+#screen-lobby h1{font:900 27px Georgia,serif;letter-spacing:2px;color:#fff4db;margin:4px 0 16px}
+#screen-lobby h1 span{color:#ff8268}
+#formats{display:grid;gap:8px}
+.format{display:flex;align-items:center;text-align:left;background:#10151e;color:#eef3fc;border:1px solid #323b49;border-radius:11px;padding:12px;gap:12px;cursor:pointer;width:100%}
+.format svg{width:30px;flex:none;fill:var(--tone)}
+.format strong{font-size:16px;letter-spacing:1px;color:var(--tone)}
+.format small{display:block;color:#bbc6d6;font-size:12px;margin-top:4px;line-height:1.35}
+.format:after{content:'';margin-left:auto;border:1px solid #596375;border-radius:50%;width:13px;height:13px;flex:none}
+.format[aria-pressed=true]{border-color:var(--tone);background:linear-gradient(100deg,color-mix(in srgb,var(--tone) 12%,#10151e),#10151e)}
+.format[aria-pressed=true]:after{background:var(--tone);box-shadow:inset 0 0 0 3px #10151e}
+.note,details{font-size:12px;line-height:1.5;color:#bac5d5;margin:10px 0}
+summary{cursor:pointer;color:#dae4f6}
+#screen-lobby .btn{min-height:42px}
+#screen-lobby .row{margin-top:4px;border-top:1px solid #323b49;padding-top:12px}
+#screen-lobby input{min-width:0}
+#matchbar{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:bold;gap:4px}
+#clock{font: bold 14px monospace;white-space:pre}
+#quit{cursor:pointer;color:#ffb4a9;background:#291e23;border:1px solid #663a41;padding:6px;border-radius:6px}
+#pickMode{text-align:center;font-weight:bold;letter-spacing:2px;margin:6px}
+#result{background:#222c39;text-align:center;padding:10px;border-radius:8px;font-size:14px}
+#history{white-space:pre-line}
+#screen-pick .btn{margin-top:10px}
+.hero-card[aria-disabled=true]{opacity:.38;pointer-events:none}
+
 </style>
 </head>
 <body>
@@ -294,24 +320,40 @@
 <div class="container">
   <!-- ЭКРАН 1: ЛОББИ -->
   <div id="screen-lobby" class="card">
-    <h1>⚔️ DOTA CHESS</h1>
-    <p style="font-size:12px; color:var(--muted); text-align:center; margin-bottom:12px;">
-      Гибрид шахмат и Dota 2. Создай комнату и скинь код другу (или играй вдвоём на одном экране).
-    </p>
-    <div style="display:flex; flex-direction:column; gap:8px;">
-      <button class="btn btn-primary" onclick="createRoom()">🔥 Создать онлайн-комнату</button>
+    <h1><span>♞</span> DOTA CHESS</h1>
+    <div id="formats" role="group" aria-label="Режим партии"></div>
+    <div id="description" class="note" aria-live="polite"></div>
+    <div style="display:grid;gap:8px">
+      <button class="btn btn-primary" onclick="createRoom()">Создать онлайн-комнату</button>
+      <button class="btn" id="bot" onclick="startBot()">Против бота</button>
+      <button class="btn" id="local" onclick="startHotseat()">Вдвоём на одном экране</button>
       <div class="row">
-        <input id="join-code-input" type="text" placeholder="Код комнаты (напр. A1B2)" maxlength="8" style="margin:0; text-transform:uppercase;">
-        <button class="btn btn-green" style="width:auto; white-space:nowrap;" onclick="joinRoom()">Войти</button>
+        <input id="join-code-input" aria-label="Код комнаты" placeholder="Код друга" maxlength="5" autocomplete="off" style="margin:0;text-transform:uppercase" onkeydown="if(event.key==='Enter')joinRoom()">
+        <button class="btn btn-green" style="width:auto" onclick="joinRoom()">Войти</button>
       </div>
-      <button class="btn" onclick="startHotseat()">📱 Играть вдвоём на одном устройстве</button>
     </div>
-    <p id="lobby-status" style="font-size:12px; color:#f0b429; text-align:center; margin-top:8px;"></p>
+    <p id="lobby-status" role="status" style="font-size:12px;color:#ffc475;text-align:center;margin-top:8px"></p>
+    <details><summary>Как играть</summary>Уничтожь героя соперника. Выбери фигуру и подсвеченную клетку. Если цель пережила удар, атакующий остаётся на месте. Способности расходуют ману, большинство завершает ход. В Турбо и All Pick при истечении времени ход переходит сопернику. В Ranked проигрывает тот, у кого закончилось время. При входе по коду режим выбирается автоматически.</details>
+    <details><summary id="profile"></summary><div id="history"></div></details>
+
+
+
+
+
+
+
+
+
+
+
+
+
   </div>
 
   <!-- ЭКРАН 2: ОЖИДАНИЕ И ПИК ГЕРОЕВ -->
   <div id="screen-pick" class="card hidden">
     <h2>Выбор героя</h2>
+<div id="pickMode"></div>
     <div id="room-share-area" class="hidden">
       <div style="font-size:11px; color:var(--muted); text-align:center;">Нажми на код, чтобы скопировать и отправить другу:</div>
       <div id="display-room-code" class="room-code-box" onclick="copyRoomCode()">----</div>
@@ -337,10 +379,13 @@
       </div>
     </div>
     <p id="pick-status" style="font-size:12px; color:var(--muted); text-align:center; margin-top:10px;"></p>
+<button id="skip" class="btn hidden" onclick="sendBan('')">Пропустить бан</button>
+<button class="btn" onclick="location.reload()">В меню</button>
   </div>
 
   <!-- ЭКРАН 3: ИГРОВАЯ ДОСКА -->
   <div id="screen-game" class="hidden" style="display:flex; flex-direction:column; gap:6px;">
+<div id="matchbar"><span id="modeName"></span><span id="clock"></span><button id="quit" onclick="quitGame()">Сдаться</button></div><div id="result" class="hidden"></div>
     <div class="hud-bar" id="hud-top"></div>
     <div class="log-box">
       <span id="game-log" style="flex:1; padding-right:6px;">Матч начался!</span>
@@ -377,6 +422,18 @@ let ASSET_PREFIX = "assets/";
 function assetUrl(filename) {
   return ASSET_PREFIX + encodeURI(filename);
 }
+
+// Подписи для игры без локальной папки с графикой.
+document.addEventListener?.('error', event => {
+  const img = event.target;
+  if (img.tagName !== 'IMG' || img.src.startsWith('data:')) return;
+  const name = decodeURIComponent(img.src.split('/').pop());
+  const label = Object.keys(FILES).find(k => FILES[k] === name) || '♚';
+  const size = label.length > 3 ? 15 : 26;
+  const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72"><rect width="72" height="72" rx="12" fill="#222b3c"/><text x="36" y="45" text-anchor="middle" fill="#ffdb9a" font-family="sans-serif" font-weight="bold" font-size="'+size+'">'+label+'</text></svg>';
+  img.onerror = null;
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(icon);
+}, true);
 
 function applyStaticAssets() {
   document.querySelectorAll("img[data-asset]").forEach(img => {
@@ -493,7 +550,8 @@ function connectMqtt(code, isHost, onReady) {
     document.getElementById("lobby-status").innerText = "Библиотека сети ещё грузится, нажми ещё раз через секунду...";
     return;
   }
-  topicName = "dotachess_vladislav_v1/" + code;
+  lockLobby(true);
+  topicName = "dotachess_vladislav_modes2/" + code;
   let brokerIdx = 0;
 
   function tryConnect() {
@@ -510,6 +568,7 @@ function connectMqtt(code, isHost, onReady) {
       client.subscribe(topicName, (err) => {
         if (err) {
           document.getElementById("lobby-status").innerText = "Не удалось подписаться на комнату.";
+          lockLobby(false);client.end(true);
           return;
         }
         if (isHost) {
@@ -547,6 +606,7 @@ function connectMqtt(code, isHost, onReady) {
         tryConnect();
       } else {
         document.getElementById("lobby-status").innerText = "Не удалось подключиться к облаку. Проверь интернет.";
+        lockLobby(false);
       }
     });
   }
@@ -554,6 +614,8 @@ function connectMqtt(code, isHost, onReady) {
 }
 
 function sendNetMsg(obj) {
+  if(obj.type==='STATE')settle();
+  if(obj.type==='HOST')obj.ban=ban;
   if (mqttClient && mqttClient.connected) {
     mqttClient.publish(topicName, JSON.stringify({ ...obj, sender: myClientId }));
   }
@@ -562,7 +624,7 @@ function sendNetMsg(obj) {
 function createRoom() {
   mode = "online";
   mySide = "w";
-  roomCode = genCode();
+  roomCode = format+genCode();
   hostClientId = myClientId;
   remoteClientId = null;
   picks = { w: null, b: null };
@@ -579,15 +641,17 @@ function createRoom() {
     document.getElementById("room-share-area").classList.remove("hidden");
     document.getElementById("display-room-code").innerText = roomCode;
     applyStaticAssets();
+    draft();
   });
 }
 
 function joinRoom() {
   const code = document.getElementById("join-code-input").value.trim().toUpperCase();
-  if (code.length < 4) {
-    document.getElementById("lobby-status").innerText = "Введи 4-значный код комнаты!";
+  if(!/^[TAR][A-HJ-NP-Z2-9]{4}$/.test(code)){
+    el('lobby-status').innerText='Введи новый код из 5 символов.';
     return;
   }
+  choose(code[0]);
   mode = "online";
   mySide = "b";
   roomCode = code;
@@ -607,6 +671,7 @@ function joinRoom() {
     document.getElementById("screen-pick").classList.remove("hidden");
     document.getElementById("pick-turn-label").innerText = "Выбери героя (ты играешь за Чёрных):";
     applyStaticAssets();
+    draft();
   });
 }
 
@@ -617,6 +682,9 @@ function handleNetMsg(msg) {
     if (hostClientId && hostClientId !== msg.sender) return;
     const firstHostMessage = !hostClientId;
     hostClientId = msg.sender;
+    if(format==='R'&&(msg.ban===''||Object.hasOwn(HERO_BASE,msg.ban)))ban=msg.ban;
+    draft();
+    if(picks.b&&!state)sendNetMsg({type:'PICK',side:'b',hero:picks.b});
     if (firstHostMessage) sendNetMsg({ type: "JOIN" });
     return;
   }
@@ -634,7 +702,11 @@ function handleNetMsg(msg) {
       return;
     }
     if (msg.sender !== remoteClientId) return;
-    if (msg.type === "PICK" && msg.side === "b" && HERO_BASE[msg.hero] && !state) {
+    if(msg.type==='BAN'&&format==='R'&&!state&&ban===null&&(msg.key===''||Object.hasOwn(HERO_BASE,msg.key))){
+      ban=msg.key;draft();sendNetMsg({type:'HOST',host:myClientId});return;
+    }
+    if(msg.type==='RESIGN'&&state){finish('b','quit');syncState();return}
+    if (msg.type === "PICK" && msg.side === "b" && allowed(msg.hero) && !state) {
       picks.b = msg.hero;
       updatePickUI();
       if (picks.w && picks.b) initMatch();
@@ -659,11 +731,12 @@ function handleNetMsg(msg) {
   }
 
   if (mySide === "b" && msg.sender === hostClientId) {
-    if (msg.type === "PICK" && msg.side === "w" && HERO_BASE[msg.hero]) {
+    if (msg.type === "PICK" && msg.side === "w" && allowed(msg.hero)) {
       picks.w = msg.hero;
       updatePickUI();
     } else if (msg.type === "STATE" && isValidNetworkState(msg.state)) {
       state = msg.state;
+      tickStart=performance.now();
       selected = null;
       castSkill = null;
       triggerBoardAnimation(msg.animation || null, false);
@@ -677,6 +750,7 @@ function handleNetMsg(msg) {
 
 function isValidNetworkState(netState) {
   if (!netState || typeof netState !== "object") return false;
+  if(!netState.time||!['w','b'].every(k=>Number.isFinite(netState.time[k])&&netState.time[k]>=0&&netState.time[k]<=budget()))return false;
   if (!Array.isArray(netState.board) || netState.board.length !== 8) return false;
   if (netState.turn !== "w" && netState.turn !== "b") return false;
   if (!(netState.winner === null || netState.winner === "w" || netState.winner === "b")) return false;
@@ -695,7 +769,7 @@ function isValidNetworkState(netState) {
       if (!numericNonNegative(piece.atk) || !numericNonNegative(piece.stunned) || !numericNonNegative(piece.coldSnap) || !numericNonNegative(piece.burn) || !numericNonNegative(piece.disarmed || 0) || !numericNonNegative(piece.alacrityTurns || 0) || !numericNonNegative(piece.alacrityBonus || 0)) return false;
       if (piece.type === "H") {
         heroCount[piece.color]++;
-        if (!HERO_BASE[piece.heroKey]) return false;
+        if (!allowed(piece.heroKey)) return false;
         if (!Number.isFinite(piece.mana) || piece.mana < 0 || !Number.isFinite(piece.maxMana) || piece.maxMana <= 0 || piece.mana > piece.maxMana) return false;
         if (!numericNonNegative(piece.invis) || !numericNonNegative(piece.turnCount)) return false;
         if (!piece.cds || typeof piece.cds !== "object") return false;
@@ -708,8 +782,12 @@ function isValidNetworkState(netState) {
     }
   }
   if (netState.winner === null && (heroCount.w !== 1 || heroCount.b !== 1)) return false;
+  if(['clock','quit'].includes(netState.reason)){
+    if(!netState.winner||heroCount.w!==1||heroCount.b!==1)return false;
+  }else{
   if (netState.winner === "w" && (heroCount.w !== 1 || heroCount.b !== 0)) return false;
   if (netState.winner === "b" && (heroCount.b !== 1 || heroCount.w !== 0)) return false;
+  }
   for (const wall of (netState.iceWalls || [])) {
     if (!wall || !Array.isArray(wall.cells) || wall.cells.length !== 4 || !Number.isInteger(wall.turns) || wall.turns < 1 || !["w", "b"].includes(wall.owner)) return false;
     if (!wall.cells.every(pos => pos && Number.isInteger(pos.r) && Number.isInteger(pos.c) && pos.r >= 0 && pos.r < 8 && pos.c >= 0 && pos.c < 8)) return false;
@@ -729,6 +807,7 @@ function copyRoomCode() {
 }
 
 function startHotseat() {
+  if(format==='R'||busy)return;
   mode = "hotseat";
   mySide = "w";
   hotseatPickTurn = "w";
@@ -745,7 +824,14 @@ function startHotseat() {
 }
 
 function pickHero(heroKey) {
-  if (!HERO_BASE[heroKey]) return;
+  if(state)return;
+  if(mode==='online'&&mySide==='b'&&!hostClientId)return;
+  if(format==='R'&&ban===null){sendBan(heroKey);return}
+  if(!allowed(heroKey))return;
+  if(mode==='bot'){
+    picks={w:heroKey,b:heroKey==='SF'?'WK':heroKey==='WK'?'SF':Math.random()<.5?'SF':'WK'};
+    initMatch();return;
+  }
   if (mode === "online" && mqttClient && !mqttClient.connected) {
     document.getElementById("pick-status").innerText = "Нет соединения с комнатой. Подожди подключения.";
     return;
@@ -818,6 +904,8 @@ function createPiece(color, type, heroKey = null) {
 }
 
 function initMatch() {
+  if(!allowed(picks.w)||!allowed(picks.b))return;
+  tickStart=performance.now();
   const board = Array.from({ length: 8 }, () => Array(8).fill(null));
   const order = ["R", "N", "B", "Q", "H", "B", "N", "R"];
   for (let c = 0; c < 8; c++) {
@@ -828,6 +916,7 @@ function initMatch() {
   }
   state = {
     board,
+    time:{w:budget(),b:budget()},
     turn: "w",
     sunstrikes: [],
     iceWalls: [],
@@ -892,6 +981,7 @@ function getIceWallCells(hr, hc, direction) {
 }
 function renderAll() {
   if (!state) return;
+  matchUI();
   const viewer = activeControlSide();
   const enemy = viewer === "w" ? "b" : "w";
 
@@ -1259,6 +1349,7 @@ function validateAction(act) {
 }
 
 function handleRemoteAction(act, fromRemote = false) {
+  if(state&&!state.winner&&updateClock())return false;
   // Ограничение применяется только к сообщениям второго игрока.
   // Локальные действия ведущего за белых должны выполняться в его собственный ход.
   if (fromRemote && mode === "online" && mySide === "w" && state && state.turn !== "b") {
@@ -1434,6 +1525,7 @@ function getValidMoves(r1, c1) {
       if (r1 === r2 && c1 === c2) continue;
       const target = state.board[r2][c2];
       if (target && target.color === p.color) continue;
+      if (target && p.disarmed > 0) continue;
       const wallTarget = isWallAt(r2,c2);
 
       const dr = r2 - r1, dc = c2 - c1;
@@ -1725,6 +1817,7 @@ function executeMove(r1, c1, r2, c2) {
 }
 
 function endTurn() {
+  settle();selected=null;castSkill=null;
   const nextSS = [];
   for (const ss of state.sunstrikes) {
     if (ss.turns - 1 <= 0) {
@@ -1751,6 +1844,8 @@ function endTurn() {
   }
 
   state.turn = state.turn === "w" ? "b" : "w";
+  if(format!=='R')state.time[state.turn]=budget();
+  tickStart=performance.now();
   state.iceWalls = (state.iceWalls || []).map(w => ({...w,turns:w.turns-1})).filter(w=>w.turns>0);
 
   for (let r = 0; r < 8; r++) {
@@ -1791,6 +1886,182 @@ function endTurn() {
   syncState();
   renderAll();
 }
+
+// Режимы используют одни и те же правила боя.
+const el=id=>document.getElementById(id);
+const formats={
+ T:{name:'TURBO',color:'#67e6bb',icon:'M14 1 4 14h7L9 23l11-14h-7z',sub:'15 с на ход · SF и WK',info:'Оба героя со всеми способностями. Без рейтинга.'},
+ A:{name:'ALL PICK',color:'#88bfff',icon:'M5 2h14l-2 5H7zm2 7h10v6l3 5H4l3-5zm-4 13h18v2H3z',sub:'30 с на ход · Все герои',info:'Обычная партия без рейтинга. Ориентир — 10–20 минут.'},
+ R:{name:'RANKED',color:'#ffd183',icon:'M2 5l5 5 5-8 5 8 5-5-3 13H5zm3 15h14v2H5z',sub:'10 мин каждому · Бан и выбор',info:'Онлайн по коду. Чёрные могут исключить одного героя для обоих. За результат ±25 MMR. Рейтинг хранится только в этом браузере.'}
+};
+let format='T', ban=null, saved=false, thinking=false, tickStart=0, busy=false;
+const storageKey='dc.profile.2';
+let profile={mmr:1000,games:0,wins:0,history:[]};
+try{
+ const data=JSON.parse(localStorage.getItem(storageKey));
+ if(data && Number.isFinite(data.mmr) && Array.isArray(data.history))profile=data;
+}catch{}
+function showProfile(){
+ el('profile').textContent='Локальный MMR '+profile.mmr+' · Победы онлайн '+profile.wins+'/'+profile.games;
+ el('history').textContent=profile.history.join('\n')||'Здесь появятся последние 15 партий.';
+}
+function choose(k){
+ if(busy)return;
+ format=k;
+ const f=formats[k];
+ for(const key of Object.keys(formats))el('fmt'+key).setAttribute('aria-pressed',String(key===k));
+ el('description').textContent=f.info;
+ el('bot').classList.toggle('hidden',k==='R');
+ el('local').classList.toggle('hidden',k==='R');
+ el('pickMode').textContent=f.name;
+ el('pickMode').style.color=f.color;
+ el('card-INV').classList.toggle('hidden',k==='T');
+ document.querySelector('.hero-grid').style.gridTemplateColumns=k==='T'?'1fr 1fr':'repeat(3,1fr)';
+ el('modeName').textContent=f.name;
+ el('modeName').style.color=f.color;
+}
+function lockLobby(flag){
+ busy=flag;
+ document.querySelectorAll('#screen-lobby button,#screen-lobby input').forEach(b=>b.disabled=flag);
+}
+function allowed(key){
+ return Object.hasOwn(HERO_BASE,key) && (format!=='T'||key!=='INV') && (format!=='R'||(ban!==null&&key!==ban));
+}
+function draft(){
+ const waiting=mode==='online'&&mySide==='b'&&!hostClientId;
+ const banning=format==='R'&&ban===null;
+ const mayBan=banning&&mySide==='b'&&!waiting;
+ el('skip').classList.toggle('hidden',!mayBan);
+ for(const key of Object.keys(HERO_BASE))el('card-'+key).setAttribute('aria-disabled',String(waiting||(!mayBan&&!allowed(key))));
+ el('pick-turn-label').textContent=waiting?'Ожидаем ведущего…':banning?(mayBan?'Кого исключить для обоих игроков?':'Чёрные выбирают бан…'):
+ (ban?'Бан — '+HERO_BASE[ban].name+'. ':'')+'Выбери героя '+(mySide==='w'?'за белых':'за чёрных');
+}
+function sendBan(key){
+ if(format!=='R'||mySide!=='b'||!hostClientId||ban!==null)return;
+ sendNetMsg({type:'BAN',key});
+}
+function startBot(){
+ if(format==='R'||busy)return;
+ startHotseat();mode='bot';
+ el('pick-turn-label').textContent='Выбери героя за белых · Бот играет за чёрных';
+}
+function record(){
+ if(saved)return;
+ saved=true;
+ const win=state.winner===mySide;
+ const result=mode==='hotseat'?(state.winner==='w'?'Победили белые':'Победили чёрные'):win?'Победа':'Поражение';
+ let suffix='';
+ if(mode==='online'){
+  profile.games++;if(win)profile.wins++;
+  if(format==='R'){
+   profile.mmr+=win?25:-25;
+   suffix=(win?' +25':' −25')+' MMR · '+profile.mmr;
+  }
+ }
+ profile.history.unshift(new Date().toLocaleDateString('ru-RU')+' · '+formats[format].name+' · '+({bot:'бот',hotseat:'вдвоём',online:'онлайн'})[mode]+' · '+result+suffix);
+ profile.history.length=Math.min(15,profile.history.length);
+ try{localStorage.setItem(storageKey,JSON.stringify(profile))}catch{suffix+=' · Сохранение недоступно'}
+ el('result').textContent=result+suffix;
+ el('result').classList.remove('hidden');
+ el('quit').classList.add('hidden');
+}
+const budget=()=>format==='T'?15000:format==='A'?30000:600000;
+function left(side){
+ return Math.max(0,state.time[side]-(state.turn===side&&!state.winner?performance.now()-tickStart:0));
+}
+function settle(){
+ if(!state||state.winner)return;
+ state.time[state.turn]=left(state.turn);
+ tickStart=performance.now();
+}
+function finish(loser,why){
+ if(!state||state.winner)return;
+ settle();state.winner=loser==='w'?'b':'w';
+ state.reason=why;
+ state.log=(loser==='w'?'Белые':'Чёрные')+(why==='clock'?' проиграли по времени.':' сдались.');
+ syncState();renderAll();
+}
+function quitGame(){
+ if(!state||state.winner||!confirm('Сдаться и завершить партию?'))return;
+ if(mode==='online'&&mySide==='b')sendNetMsg({type:'RESIGN'});
+ else finish(activeControlSide(),'quit');
+}
+function clockText(ms){
+ const n=Math.ceil(ms/1000);
+ return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+}
+function updateClock(){
+ if(!state||state.winner)return;
+ const ms=left(state.turn);
+ el('clock').textContent=format==='R'?'○ '+clockText(left('w'))+'  ● '+clockText(left('b')):clockText(ms);
+ el('clock').style.color=ms<=5000?'#ff806c':'#d7e5f7';
+ if(ms>0||mySide==='b')return false;
+ if(format==='R')finish(state.turn,'clock');
+ else{
+  state.log='Время вышло. Пропуск хода.';
+  selected=null;castSkill=null;endTurn();
+ }
+ return true;
+}
+
+function botPlay(){
+ thinking=false;
+ if(mode!=='bot'||!state||state.winner||state.turn!=='b'||updateClock())return;
+ const hero=getHero('b'),enemy=getHero('w'),options=[];
+ const visible=p=>p&&p.color==='w'&&!p.invis;
+ const value=(p,d)=>Math.min(p.hp,d)+(d>=p.hp?(p.type==='H'?9000:p.atk):0)+(p.type==='H'?150:0);
+ function add(action,score){options.push({action,score:score+Math.random()*22})}
+ const danger=new Set();
+ state.board.forEach((row,r)=>row.forEach((p,c)=>{
+  if(visible(p)){
+   if(p.type==='P'){danger.add((r-1)*8+c+1);danger.add((r-1)*8+c-1)}
+   else for(const t of getValidMoves(r,c))danger.add(t.r*8+t.c);
+  }
+ }));
+ state.board.forEach((row,r1)=>row.forEach((p,c1)=>{
+  if(p?.color!=='b')return;
+  for(const {r:r2,c:c2} of getValidMoves(r1,c1)){
+   const t=state.board[r2][c2];
+   if(t&&!visible(t))continue;
+   let score=t?value(t,p.atk):4*(r2-r1)+12-3*Math.abs(3.5-c2);
+   if(enemy&&!enemy.p.invis&&!t)score+=5*(Math.abs(enemy.r-r1)+Math.abs(enemy.c-c1)-Math.abs(enemy.r-r2)-Math.abs(enemy.c-c2));
+   if(danger.has(r2*8+c2)&&(!t||t.hp<=p.atk))score-=p.atk*.55;
+   if(isWallAt(r2,c2))score=-500;
+   add({type:'MOVE',r1,c1,r2,c2},score);
+  }
+ }));
+ const skill=hero.p.heroKey==='SF'?'RAZE':'BLAST';
+ for(const {r,c} of getCastTargets(skill)){
+  const t=state.board[r][c],a={type:'CAST',skill,r,c};
+  if(visible(t)&&validateAction(a))add(a,value(t,skill==='RAZE'?320:150)+55);
+ }
+ const ult={type:'INSTANT',skill:'REQUIEM'};
+ if(validateAction(ult)){
+  let score=0;
+  state.board.forEach((row,r)=>row.forEach((p,c)=>{
+   const d=Math.max(Math.abs(r-hero.r),Math.abs(c-hero.c));
+   if(visible(p)&&d<=2)score+=value(p,d===1?150:80);
+  }));
+  if(score)add(ult,score);
+ }
+ options.sort((a,b)=>b.score-a.score);
+ if(options.length)handleRemoteAction(options[0].action);
+ else {state.log='У бота нет хода.';endTurn()}
+}
+function matchUI(){
+ if(state.winner){record();return}
+ if(mode==='bot'&&state.turn==='b'&&!thinking){
+  thinking=true;setTimeout(botPlay,650);
+ }
+}
+for(const [k,f] of Object.entries(formats)){
+ const btn=document.createElement('button');
+ btn.className='format';btn.id='fmt'+k;btn.style.setProperty('--tone',f.color);
+ btn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+f.icon+'"/></svg><span><strong>'+f.name+'</strong><small>'+f.sub+'</small></span>';
+ btn.onclick=()=>choose(k);el('formats').appendChild(btn);
+}
+choose('T');showProfile();setInterval(updateClock,150);
+
 </script>
 </body>
 </html>
