@@ -321,7 +321,7 @@
     <div id="pick-turn-label" style="font-size:13px; font-weight:700; text-align:center; color:#58a6ff;">Выбери своего героя:</div>
     <div class="hero-grid">
       <div class="hero-card" id="card-INV" onclick="pickHero('INV')">
-        <img data-asset="invoker.png" alt="Invoker">
+        <img data-asset="invoker.gif" alt="Invoker">
         <div class="name">Invoker</div>
         <div class="sub">900 HP | Q/W/E</div>
       </div>
@@ -369,9 +369,9 @@ let ASSET_PREFIX = "assets/";
   testImg.onerror = () => {
     const testRoot = new Image();
     testRoot.onload = () => { ASSET_PREFIX = ""; applyStaticAssets(); };
-    testRoot.src = "invoker.png";
+    testRoot.src = "invoker.gif";
   };
-  testImg.src = "assets/invoker.png";
+  testImg.src = "assets/invoker.gif";
 })();
 
 function assetUrl(filename) {
@@ -389,7 +389,7 @@ applyStaticAssets();
 // БАЛАНС И КОНФИГУРАЦИЯ ГЕРОЕВ
 // ==========================================
 const FILES = {
-  INV: "invoker.png",
+  INV: "invoker.gif",
   SF: "sf_icon.gif",
   WK: "skeleton_king (1).png",
   Q: "invoker_quas.png",
@@ -974,6 +974,12 @@ function renderAll() {
           if (p.type === "H") {
             const img = document.createElement("img");
             img.src = assetUrl(HERO_BASE[p.heroKey].file);
+            img.onerror = () => {
+              if (p.heroKey === "INV" && !img.dataset.fallbackTried) {
+                img.dataset.fallbackTried = "1";
+                img.src = assetUrl("invoker.gif");
+              }
+            };
             img.className = `hero-token side-${p.color}` + (p.invis > 0 ? " invis" : "");
             if (boardAnimation && boardAnimation.type === "move" && boardAnimation.to.r === r && boardAnimation.to.c === c) {
               const fromCol = flip ? 7 - boardAnimation.from.c : boardAnimation.from.c;
