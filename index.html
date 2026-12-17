@@ -615,9 +615,10 @@ function connectMqtt(code, isHost, onReady) {
 
 function sendNetMsg(obj) {
   if(obj.type==='STATE'){
-    settle();
-    // Отложенные удары рассчитывает ведущий. Гостю отправляем только результат.
-    obj = { ...obj, state: { ...obj.state, sunstrikes: [] } };
+    // Send a fresh clock snapshot without resetting the host's running clock.
+    const clockState = { ...obj.state, time: { ...obj.state.time } };
+    if (clockState.turn && !clockState.winner) clockState.time[clockState.turn] = left(clockState.turn);
+    obj = { ...obj, state: { ...clockState, sunstrikes: [] } };
   }
   if(obj.type==='HOST')obj.ban=ban;
   if (mqttClient && mqttClient.connected) {
@@ -727,7 +728,13 @@ function handleNetMsg(msg) {
         if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
         return;
       }
-      const accepted = handleRemoteAction(msg.payload, true);
+      const payload = msg.payload;
+      // Use the active player's displayed remaining time as the shared clock value.
+      if (payload && Number.isFinite(payload.clockRemaining) && payload.clockRemaining >= 0) {
+        state.time.b = Math.min(left("b"), Math.min(budget(), payload.clockRemaining));
+        tickStart = performance.now();
+      }
+      const accepted = handleRemoteAction(payload, true);
       if (accepted && actionId) lastProcessedActionId = actionId;
       if (!accepted && state) sendNetMsg({ type: "STATE", state });
     }
@@ -1275,7 +1282,7 @@ function dispatchAction(payload) {
     const actionId = myClientId + "_" + (++actionSequence);
     pendingActionId = actionId;
     renderAll();
-    sendNetMsg({ type: "ACTION", payload, actionId });
+    sendNetMsg({ type: "ACTION", payload: { ...payload, clockRemaining: left(mySide) }, actionId });
     // Не разблокируем ход вслепую: запрашиваем у ведущего актуальное состояние.
     setTimeout(() => {
       if (actionLock && pendingActionId === actionId) sendNetMsg({ type: "RESYNC" });
