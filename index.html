@@ -313,6 +313,27 @@ summary{cursor:pointer;color:#dae4f6}
 #screen-pick .btn{margin-top:10px}
 .hero-card[aria-disabled=true]{opacity:.38;pointer-events:none}
 
+#social,#breakDialog{background:var(--panel);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:13px}
+#social{position:relative;padding:4px}
+.socialRow{display:flex;align-items:center;gap:6px}
+#social button,#breakDialog button{border:1px solid #39465b;background:#283242;color:inherit;border-radius:8px;cursor:pointer;min-height:38px;min-width:40px;padding:5px 9px;font-weight:600}
+#social button:active,#social button[aria-expanded=true]{background:#405270}
+#social button:disabled{opacity:.5}
+#social #alarm,#social #faces{font-size:20px}
+#social #yes,#breakDialog .agree{background:#17604e;border-color:#33947b}
+#socialText,#offerLabel{flex:1;text-align:center;font-variant-numeric:tabular-nums}
+#socialText{color:#b4c5dc}
+#social.paused #socialText{font-size:16px;font-weight:bold;color:#ffce76}
+#offerRow{padding-top:5px}
+#faceList{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding-top:5px}
+#faceList button{font-size:12px;padding:4px}
+#faceList b{display:block;font-size:23px}
+#bubble{position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);white-space:nowrap;pointer-events:none;z-index:20;background:#101823f5;border:1px solid #607493;border-radius:18px;padding:8px 14px;font-size:15px;box-shadow:0 6px 16px #0006}
+#breakDialog{margin:auto;padding:18px;width:min(330px,94vw)}
+#breakDialog::backdrop{background:#060a12bb}
+#breakDialog label,#breakDialog button{flex:1;min-width:0}
+#breakDialog input{display:block;margin-top:5px;width:100%;user-select:text;font-size:20px;background:#10151d;color:white;border:1px solid #44536a;border-radius:8px;padding:10px}
+#breakDialog p{margin:12px 0;color:#b4c5dc;line-height:1.45}
 </style>
 </head>
 <body>
@@ -386,6 +407,34 @@ summary{cursor:pointer;color:#dae4f6}
   <!-- ЭКРАН 3: ИГРОВАЯ ДОСКА -->
   <div id="screen-game" class="hidden" style="display:flex; flex-direction:column; gap:6px;">
 <div id="matchbar"><span id="modeName"></span><span id="clock"></span><button id="quit" onclick="quitGame()">Сдаться</button></div><div id="result" class="hidden"></div>
+<section id="social" class="hidden" aria-label="Общение с соперником">
+  <div class="socialRow">
+    <button id="alarm" aria-label="Предложить перерыв">⏰</button>
+    <div id="socialText" role="status">Перерыв и реакции</div>
+    <button id="faces" aria-label="Реакции" aria-expanded="false" onclick="toggleFaces()">😏</button>
+  </div>
+  <div id="offerRow" class="socialRow hidden">
+    <span id="offerLabel"></span>
+    <button id="yes">Да</button>
+    <button id="no" onclick="breakCommand('dismiss')">Нет</button>
+  </div>
+  <div id="faceList" class="hidden"></div>
+  <div id="bubble" role="status" class="hidden"></div>
+</section>
+<dialog id="breakDialog" aria-labelledby="breakTitle">
+  <form id="breakForm">
+    <h3 id="breakTitle">⏰ Предложить перерыв</h3>
+    <div class="socialRow">
+      <label>Минуты<input id="mins" type="number" inputmode="numeric" min="0" max="60" required value="5"></label>
+      <label>Секунды<input id="secs" type="number" inputmode="numeric" min="0" max="59" required value="0"></label>
+    </div>
+    <p>До 60 минут. Пока соперник не согласится, часы идут.</p>
+    <div class="socialRow">
+      <button type="button" onclick="el('breakDialog').close()">Отмена</button>
+      <button class="agree">Предложить</button>
+    </div>
+  </form>
+</dialog>
     <div class="hud-bar" id="hud-top"></div>
     <div class="log-box">
       <span id="game-log" style="flex:1; padding-right:6px;">Матч начался!</span>
@@ -551,7 +600,7 @@ function connectMqtt(code, isHost, onReady) {
     return;
   }
   lockLobby(true);
-  topicName = "dotachess_vladislav_modes2/" + code;
+  topicName = "dotachess_vladislav_modes3/" + code;
   let brokerIdx = 0;
 
   function tryConnect() {
@@ -618,7 +667,7 @@ function sendNetMsg(obj) {
     // Send a fresh clock snapshot without resetting the host's running clock.
     const clockState = { ...obj.state, time: { ...obj.state.time } };
     if (clockState.turn && !clockState.winner) clockState.time[clockState.turn] = left(clockState.turn);
-    obj = { ...obj, state: { ...clockState, sunstrikes: [] } };
+    obj = { ...obj, pauseMs: Math.max(0,pauseUntil-Date.now()), state: { ...clockState, sunstrikes: [] } };
   }
   if(obj.type==='HOST')obj.ban=ban;
   if (mqttClient && mqttClient.connected) {
@@ -683,6 +732,18 @@ function joinRoom() {
 function handleNetMsg(msg) {
   if (!msg || typeof msg !== "object" || typeof msg.sender !== "string" || msg.sender.length < 1 || msg.sender.length > 80) return;
 
+  if(mode==='online'&&state&&!state.winner&&msg.sender===(mySide==='w'?remoteClientId:hostClientId)){
+    if(msg.type==='FACE')return react(mySide==='w'?'b':'w',msg.id);
+    if(mySide==='w'&&msg.type==='BREAK')return hostBreak('b',msg);
+    if(mySide==='b'&&msg.type==='OFFER'){
+      if(msg.revision!==state.revision+1||!validBreak({...state,offer:msg.offer,revision:msg.revision})){
+        sendNetMsg({type:'RESYNC'});return;
+      }
+      state.offer=msg.offer;
+      state.revision=msg.revision;
+      renderSocial();return;
+    }
+  }
   if (mySide === "b" && msg.type === "HOST" && typeof msg.host === "string" && msg.sender === msg.host) {
     if (hostClientId && hostClientId !== msg.sender) return;
     const firstHostMessage = !hostClientId;
@@ -723,7 +784,7 @@ function handleNetMsg(msg) {
         if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
         return;
       }
-      if (!state || state.turn !== "b" || state.winner) {
+      if (!state || state.paused || state.turn !== "b" || state.winner) {
         console.warn("Отклонено сетевое действие: сейчас не ход чёрных.");
         if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
         return;
@@ -746,7 +807,9 @@ function handleNetMsg(msg) {
       picks.w = msg.hero;
       updatePickUI();
     } else if (msg.type === "STATE" && isValidNetworkState(msg.state)) {
+      if(!validBreak(msg.state)||!Number.isFinite(msg.pauseMs)||msg.pauseMs<0||msg.pauseMs>3600000)return;
       state = msg.state;
+      pauseUntil=state.paused?Date.now()+msg.pauseMs:0;
       tickStart=performance.now();
       selected = null;
       castSkill = null;
@@ -927,6 +990,7 @@ function initMatch() {
   }
   state = {
     board,
+    revision:0,paused:false,offer:null,
     time:{w:budget(),b:budget()},
     turn: "w",
     sunstrikes: [],
@@ -966,7 +1030,7 @@ function activeControlSide() {
 }
 
 function isMyTurn() {
-  return !state.winner && !actionLock && state.turn === activeControlSide();
+  return !state.paused && !state.winner && !actionLock && state.turn === activeControlSide();
 }
 
 // ==========================================
@@ -1004,6 +1068,9 @@ function renderAll() {
   if (state.winner) {
     ind.innerText = state.winner === "w" ? "Победа Белых!" : "Победа Чёрных!";
     ind.className = "turn-pill turn-my";
+  } else if (state.paused) {
+    ind.innerText = "Пауза";
+    ind.className = "turn-pill turn-enemy";
   } else if (actionLock) {
     ind.innerText = "Синхронизация...";
     ind.className = "turn-pill turn-enemy";
@@ -1277,6 +1344,7 @@ function renderControls(viewer) {
 // ДЕЙСТВИЯ ИГРОКА (ЛОКАЛЬНО И ПО СЕТИ)
 // ==========================================
 function dispatchAction(payload) {
+  if(state.paused)return;
   if (mode === "online" && mySide === "b") {
     actionLock = true;
     const actionId = myClientId + "_" + (++actionSequence);
@@ -1360,6 +1428,7 @@ function validateAction(act) {
 }
 
 function handleRemoteAction(act, fromRemote = false) {
+  if(state?.paused)return false;
   if(state&&!state.winner&&updateClock())return false;
   // Ограничение применяется только к сообщениям второго игрока.
   // Локальные действия ведущего за белых должны выполняться в его собственный ход.
@@ -1981,7 +2050,7 @@ function record(){
 }
 const budget=()=>format==='T'?15000:format==='A'?30000:600000;
 function left(side){
- return Math.max(0,state.time[side]-(state.turn===side&&!state.winner?performance.now()-tickStart:0));
+ return Math.max(0,state.time[side]-(state.turn===side&&!state.winner&&!state.paused?performance.now()-tickStart:0));
 }
 function settle(){
  if(!state||state.winner)return;
@@ -1990,7 +2059,7 @@ function settle(){
 }
 function finish(loser,why){
  if(!state||state.winner)return;
- settle();state.winner=loser==='w'?'b':'w';
+ settle();state.paused=false;state.offer=null;pauseUntil=0;state.winner=loser==='w'?'b':'w';
  state.reason=why;
  state.log=(loser==='w'?'Белые':'Чёрные')+(why==='clock'?' проиграли по времени.':' сдались.');
  syncState();renderAll();
@@ -2004,12 +2073,23 @@ function clockText(ms){
  const n=Math.ceil(ms/1000);
  return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
 }
+let lastPauseSync=0;
 function updateClock(){
  if(!state||state.winner)return;
+ if(state.paused){
+  const remaining=Math.max(0,pauseUntil-Date.now());
+  if(!remaining&&mySide==='w')resumeMatch();
+  else{
+   el('socialText').textContent=remaining?'Пауза · '+clockText(remaining):'Синхронизация…';
+   if(!remaining&&Date.now()-lastPauseSync>2000){
+    lastPauseSync=Date.now();sendNetMsg({type:'RESYNC'});
+   }
+  }
+ }
  const ms=left(state.turn);
  el('clock').textContent=format==='R'?'○ '+clockText(left('w'))+'  ● '+clockText(left('b')):clockText(ms);
  el('clock').style.color=ms<=5000?'#ff806c':'#d7e5f7';
- if(ms>0||mySide==='b')return false;
+ if(state.paused||ms>0||mySide==='b')return false;
  if(format==='R')finish(state.turn,'clock');
  else{
   state.log='Время вышло. Пропуск хода.';
@@ -2062,7 +2142,122 @@ function botPlay(){
  if(options.length)handleRemoteAction(options[0].action);
  else {state.log='У бота нет хода.';endTurn()}
 }
+// Only the host changes the break state. A revision ties replies to one offer.
+let pauseUntil=0, bubbleTimer;
+const reactions=[
+ ['😂','Ха-ха!'],['😴','Я уснул'],['🤡','Цирк!'],
+ ['🫣','Ой-ой…'],['😏','Это всё?'],['🧠','Гений!'],
+ ['💀','В таверну!'],['🔥','Красиво!'],['🤝','GG']
+];
+const nextFace={w:0,b:0};
+function toggleFaces(open=el('faceList').classList.contains('hidden')){
+ el('faceList').classList.toggle('hidden',!open);
+ el('faces').setAttribute('aria-expanded',String(open));
+}
+function bubble(text){
+ clearTimeout(bubbleTimer);
+ el('bubble').textContent=text;
+ el('bubble').classList.remove('hidden');
+ bubbleTimer=setTimeout(()=>el('bubble').classList.add('hidden'),2400);
+}
+function react(side,id){
+ if(!Number.isInteger(id)||!reactions[id]||performance.now()<nextFace[side])return;
+ nextFace[side]=performance.now()+3000;
+ if(side===mySide){
+  toggleFaces(false);
+  if(!mqttClient?.connected)return bubble('Нет связи с соперником');
+  sendNetMsg({type:'FACE',id});
+  el('faces').disabled=true;
+  setTimeout(()=>el('faces').disabled=false,3000);
+ }
+ bubble((side===mySide?'Ты · ':'Соперник · ')+reactions[id].join(' '));
+}
+reactions.forEach(([icon,label],id)=>{
+ const button=document.createElement('button');
+ button.innerHTML='<b>'+icon+'</b>'+label;
+ button.onclick=()=>react(mySide,id);
+ el('faceList').appendChild(button);
+});
+function durationOK(s){return Number.isInteger(s)&&s>=1&&s<=3600}
+function validBreak(s){
+ const o=s.offer;
+ return Number.isSafeInteger(s.revision)&&s.revision>=0&&typeof s.paused==='boolean'&&
+  (o===null||(['w','b'].includes(o?.by)&&(s.paused?o.seconds===0:durationOK(o.seconds))));
+}
+function renderSocial(){
+ const visible=mode==='online'&&!state.winner;
+ el('social').classList.toggle('hidden',!visible);
+ const o=state.offer, mine=o?.by===mySide;
+ if(!visible||o||state.paused)el('breakDialog').close();
+ if(!visible)return;
+ el('social').classList.toggle('paused',state.paused);
+ el('alarm').disabled=!!o;
+ el('alarm').textContent=state.paused?'▶':'⏰';
+ el('alarm').setAttribute('aria-label',state.paused?'Предложить продолжить игру':'Предложить перерыв');
+ el('alarm').onclick=()=>state.paused?breakCommand('propose',0):el('breakDialog').showModal();
+ el('socialText').textContent=state.paused?'Пауза · '+clockText(Math.max(0,pauseUntil-Date.now())):'Перерыв и реакции';
+ el('offerRow').classList.toggle('hidden',!o&&!state.paused);
+ el('yes').classList.toggle('hidden',!!mine);
+ el('no').classList.toggle('hidden',!o);
+ el('yes').textContent=o?'Да':'Продолжить';
+ el('yes').onclick=()=>o?breakCommand('accept'):breakCommand('propose',0);
+ el('no').textContent=mine?'Отозвать':'Нет';
+ el('offerLabel').textContent=!o?'Оба на месте?':mine?
+  (state.paused?'Ждём ответа…':'Ждём ответа · '+clockText(o.seconds*1000)):
+  (state.paused?'Продолжить игру?':'Перерыв на '+clockText(o.seconds*1000)+'?');
+}
+el('breakForm').oninput=()=>el('mins').setCustomValidity('');
+el('breakForm').onsubmit=e=>{
+ e.preventDefault();
+ const seconds=el('mins').valueAsNumber*60+el('secs').valueAsNumber;
+ if(!durationOK(seconds)){
+  el('mins').setCustomValidity('Выбери от 1 секунды до 60 минут');
+  el('mins').reportValidity();return;
+ }
+ el('breakDialog').close();
+ breakCommand('propose',seconds);
+};
+function breakCommand(command,seconds){
+ if(!mqttClient?.connected)return bubble('Нет связи с соперником');
+ const msg={type:'BREAK',command,seconds,revision:state.revision};
+ if(mySide==='w')hostBreak('w',msg);
+ else sendNetMsg(msg);
+}
+function resumeMatch(){
+ // Charge only the time elapsed after automatic expiry, even in a background tab.
+ tickStart=performance.now()-Math.max(0,Date.now()-pauseUntil);
+ state.paused=false;
+ state.offer=null;
+ state.revision++;
+ pauseUntil=0;
+ syncState();renderAll();
+}
+function hostBreak(by,msg){
+ if(updateClock()||state.winner||msg.revision!==state.revision)return;
+ const o=state.offer;
+ if(msg.command==='propose'){
+  if(o||(state.paused?msg.seconds!==0:!durationOK(msg.seconds)))return;
+  state.offer={by,seconds:msg.seconds};
+ }else if(o&&msg.command==='dismiss'){
+  state.offer=null;
+ }else if(o&&msg.command==='accept'&&o.by!==by){
+  if(state.paused)return resumeMatch();
+  settle();
+  state.paused=true;
+  pauseUntil=Date.now()+o.seconds*1000;
+  state.offer=null;
+  state.revision++;
+  selected=null;castSkill=null;
+  syncState();renderAll();return;
+ }else return;
+ // Offers alone must not reset selection, pending moves or either clock.
+ state.revision++;
+ sendNetMsg({type:'OFFER',offer:state.offer,revision:state.revision});
+ renderSocial();
+}
+
 function matchUI(){
+ renderSocial();
  if(state.winner){record();return}
  if(mode==='bot'&&state.turn==='b'&&!thinking){
   thinking=true;setTimeout(botPlay,650);
