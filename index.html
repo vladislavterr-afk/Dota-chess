@@ -614,7 +614,11 @@ function connectMqtt(code, isHost, onReady) {
 }
 
 function sendNetMsg(obj) {
-  if(obj.type==='STATE')settle();
+  if(obj.type==='STATE'){
+    settle();
+    // Отложенные удары рассчитывает ведущий. Гостю отправляем только результат.
+    obj = { ...obj, state: { ...obj.state, sunstrikes: [] } };
+  }
   if(obj.type==='HOST')obj.ban=ban;
   if (mqttClient && mqttClient.connected) {
     mqttClient.publish(topicName, JSON.stringify({ ...obj, sender: myClientId }));
@@ -1142,7 +1146,7 @@ function renderHud(elId, side, viewer) {
     <div class="hud-side">
       <img src="${assetUrl(HERO_BASE[h.heroKey].file)}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}">
       <div>
-        <div style="font-weight:700;">${side === "w" ? "⚪" : "⚫"} ${HERO_BASE[h.heroKey].name} ${isHidden ? "(👻 INVIS)" : ""}</div>
+        <div style="font-weight:700;">${side === "w" ? "⚪" : "⚫"} ${HERO_BASE[h.heroKey].name} ${h.invis > 0 ? "(👻 " + h.invis + " х.)" : ""}</div>
         <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : h.atk}</div>
       </div>
     </div>
@@ -1366,13 +1370,13 @@ function handleRemoteAction(act, fromRemote = false) {
   const h = hObj.p;
 
   if (act.type === "ORB") {
-    triggerBoardAnimation({ type: "skill", skill: "ORB", cells: [{ r: hObj.r, c: hObj.c }] }, false);
+    triggerBoardAnimation(h.invis ? null : { type: "skill", skill: "ORB", cells: [{ r: hObj.r, c: hObj.c }] }, false);
     h.orbs.shift();
     h.orbs.push(act.orb);
     state.log = `Сферы Invoker: ${h.orbs.join("")}.`;
     syncState(); renderAll();
   } else if (act.type === "INVOKE") {
-    triggerBoardAnimation({ type: "skill", skill: "INVOKE", cells: [{ r: hObj.r, c: hObj.c }] }, false);
+    triggerBoardAnimation(h.invis ? null : { type: "skill", skill: "INVOKE", cells: [{ r: hObj.r, c: hObj.c }] }, false);
     const sorted = [...h.orbs].sort().join("");
     const recipe = INVOKER_RECIPES[sorted];
     h.invoked.pop();
@@ -1641,7 +1645,7 @@ function executeInstantSkill(skillId) {
     h.mana -= 100;
     h.cds.GW = 3;
     h.invis = 2;
-    state.log = "👻 Invoker ушёл в невидимость (Ghost Walk)! Ход сохранён.";
+    state.log = "👻 Ghost Walk даёт невидимость на 2 хода противника. Ход сохранён.";
     syncState(); renderAll();
     return;
   } else if (skillId === "FORGE") {
@@ -1701,7 +1705,8 @@ function executeTargetSkill(skillId, r, c) {
   if (!hObj || !validateAction({ type: "CAST", skill: skillId, r, c })) return;
   const { p: h, r: hr, c: hc } = hObj;
   h.invis = 0;
-  triggerBoardAnimation({ type: "skill", skill: skillId, cells: [{ r, c }] }, false);
+  // Для Sun Strike клетку показываем только при срабатывании в endTurn.
+  triggerBoardAnimation(skillId === "SS" ? null : { type: "skill", skill: skillId, cells: [{ r, c }] }, false);
 
   if (skillId === "SS") {
     h.mana -= 110;
@@ -1787,8 +1792,10 @@ function executeMove(r1, c1, r2, c2) {
     return;
   }
 
-  if (attacker.type === "H") attacker.invis = 0;
-  state.log = `${attacker.color === "w" ? "⚪" : "⚫"} ${cellName(r1, c1)} → ${cellName(r2, c2)}.`;
+  if (attacker.type === "H" && target) attacker.invis = 0;
+  const hiddenMove = attacker.invis > 0;
+  state.log = hiddenMove ? "👻 Invoker переместился в невидимости." :
+    `${attacker.color === "w" ? "⚪" : "⚫"} ${cellName(r1, c1)} → ${cellName(r2, c2)}.`;
 
   if (target) {
     applyDamage(r2, c2, attacker.atk, "Атака");
@@ -1809,7 +1816,7 @@ function executeMove(r1, c1, r2, c2) {
       triggerBoardAnimation({ type: "skill", skill: "ATTACK", cells: [{ r: r2, c: c2 }] }, false);
     }
   } else {
-    triggerBoardAnimation({ type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
+    triggerBoardAnimation(hiddenMove ? null : { type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
     state.board[r2][c2] = attacker;
     state.board[r1][c1] = null;
   }
