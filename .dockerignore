@@ -1,0 +1,8 @@
+*
+!package*.json
+!index.html
+!build.cjs
+!server.cjs
+!assets/
+!*.png
+!*.gif

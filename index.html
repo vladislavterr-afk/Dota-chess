@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Dota Chess Mini App</title>
 <script src="https://telegram.org/js/telegram-web-app.js" async></script>
-<script async src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
 <style>
   :root {
     --bg: #121418;
@@ -345,16 +345,20 @@ summary{cursor:pointer;color:#dae4f6}
     <div id="formats" role="group" aria-label="Режим партии"></div>
     <div id="description" class="note" aria-live="polite"></div>
     <div style="display:grid;gap:8px">
+      <button class="btn btn-green hidden" id="queue" onclick="findGame()">Найти соперника · ±25 MMR</button>
       <button class="btn btn-primary" onclick="createRoom()">Создать онлайн-комнату</button>
       <button class="btn" id="bot" onclick="startBot()">Против бота</button>
       <button class="btn" id="local" onclick="startHotseat()">Вдвоём на одном экране</button>
       <div class="row">
-        <input id="join-code-input" aria-label="Код комнаты" placeholder="Код друга" maxlength="5" autocomplete="off" style="margin:0;text-transform:uppercase" onkeydown="if(event.key==='Enter')joinRoom()">
+        <input id="join-code-input" aria-label="Код комнаты" placeholder="Код друга" maxlength="8" autocomplete="off" style="margin:0;text-transform:uppercase" onkeydown="if(event.key==='Enter')joinRoom()">
         <button class="btn btn-green" style="width:auto" onclick="joinRoom()">Войти</button>
       </div>
     </div>
     <p id="lobby-status" role="status" style="font-size:12px;color:#ffc475;text-align:center;margin-top:8px"></p>
     <details><summary>Как играть</summary>Уничтожь героя соперника. Выбери фигуру и подсвеченную клетку. Если цель пережила удар, атакующий остаётся на месте. Способности расходуют ману, большинство завершает ход. В Турбо и All Pick при истечении времени ход переходит сопернику. В Ranked проигрывает тот, у кого закончилось время. При входе по коду режим выбирается автоматически.</details>
+    <details><summary id="account">Профиль на сервере</summary><div id="recent" style="white-space:pre-line"></div></details>
+    <details><summary>Друзья</summary><div id="friends"></div></details>
+    <details><summary>Топ-10 игроков</summary><div id="leaders" style="white-space:pre-line"></div></details>
     <details><summary id="profile"></summary><div id="history"></div></details>
 
 
@@ -374,7 +378,7 @@ summary{cursor:pointer;color:#dae4f6}
   <!-- ЭКРАН 2: ОЖИДАНИЕ И ПИК ГЕРОЕВ -->
   <div id="screen-pick" class="card hidden">
     <h2>Выбор героя</h2>
-<div id="pickMode"></div>
+<div id="pickMode"></div><div id="invite"></div>
     <div id="room-share-area" class="hidden">
       <div style="font-size:11px; color:var(--muted); text-align:center;">Нажми на код, чтобы скопировать и отправить другу:</div>
       <div id="display-room-code" class="room-code-box" onclick="copyRoomCode()">----</div>
@@ -401,7 +405,7 @@ summary{cursor:pointer;color:#dae4f6}
     </div>
     <p id="pick-status" style="font-size:12px; color:var(--muted); text-align:center; margin-top:10px;"></p>
 <button id="skip" class="btn hidden" onclick="sendBan('')">Пропустить бан</button>
-<button class="btn" onclick="location.reload()">В меню</button>
+<button class="btn" onclick="leaveRoom()">В меню</button>
   </div>
 
   <!-- ЭКРАН 3: ИГРОВАЯ ДОСКА -->
@@ -542,19 +546,7 @@ function cellName(r, c) {
   return FILE_LETTERS[c] + (8 - r);
 }
 
-// ==========================================
-// СЕТЕВОЕ СОСТОЯНИЕ (MQTT over WSS)
-// ==========================================
-const MQTT_BROKERS = [
-  "wss://broker.emqx.io:8084/mqtt",
-  "wss://broker.hivemq.com:8884/mqtt"
-];
-let mqttClient = null;
-let topicName = "";
-let hostClientId = null;
-let remoteClientId = null;
-const myClientId = "p_" + Math.random().toString(36).slice(2, 9);
-
+// Состояние партии
 let mode = "online";
 let mySide = "w";
 let roomCode = "";
@@ -587,291 +579,97 @@ function triggerBoardAnimation(animation, shouldRender = true) {
   if (shouldRender && state) renderAll();
 }
 
-function genCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let res = "";
-  for (let i = 0; i < 4; i++) res += chars[Math.floor(Math.random() * chars.length)];
-  return res;
+let socket, connected=false, retry=1000, ranked=false, queued=false, verified=false;
+const endpoint=location.hostname.endsWith('.github.io')?'':location.origin.replace(/^http/,'ws')+'/ws';
+function statusLine(t){
+ el('lobby-status').textContent=t;
+ el('conn-status').textContent=t;
+ if(state&&mode==='online')bubble(t);
 }
-
-function connectMqtt(code, isHost, onReady) {
-  if (typeof mqtt === "undefined") {
-    document.getElementById("lobby-status").innerText = "Библиотека сети ещё грузится, нажми ещё раз через секунду...";
-    return;
-  }
-  lockLobby(true);
-  topicName = "dotachess_vladislav_modes3/" + code;
-  let brokerIdx = 0;
-
-  function tryConnect() {
-    document.getElementById("lobby-status").innerText = "Подключение к серверу комнат...";
-    const client = mqtt.connect(MQTT_BROKERS[brokerIdx], {
-      clientId: myClientId + "_" + Date.now(),
-      connectTimeout: 6000,
-      clean: true
-    });
-
-    let firstConnect = true;
-    client.on("connect", () => {
-      mqttClient = client;
-      client.subscribe(topicName, (err) => {
-        if (err) {
-          document.getElementById("lobby-status").innerText = "Не удалось подписаться на комнату.";
-          lockLobby(false);client.end(true);
-          return;
-        }
-        if (isHost) {
-          hostClientId = myClientId;
-          sendNetMsg({ type: "HOST", host: myClientId });
-        }
-        if (firstConnect) {
-          firstConnect = false;
-          onReady();
-        } else if (!isHost) {
-          // После переподключения гость повторно здоровается, чтобы получить актуальное состояние.
-          sendNetMsg({ type: "JOIN" });
-        } else if (remoteClientId && state) {
-          // Если переподключился ведущий, оставшийся в сети гость тоже получает свежую доску.
-          sendNetMsg({ type: "STATE", state, animation: boardAnimation });
-        }
-      });
-    });
-
-    client.on("message", (topic, payload) => {
-      if (topic !== topicName) return;
-      try {
-        const msg = JSON.parse(payload.toString());
-        if (!msg || typeof msg !== "object" || msg.sender === myClientId) return;
-        handleNetMsg(msg);
-      } catch (e) {
-        console.warn("Игнорировано некорректное сетевое сообщение", e);
-      }
-    });
-
-    client.on("error", () => {
-      client.end();
-      if (brokerIdx + 1 < MQTT_BROKERS.length) {
-        brokerIdx++;
-        tryConnect();
-      } else {
-        document.getElementById("lobby-status").innerText = "Не удалось подключиться к облаку. Проверь интернет.";
-        lockLobby(false);
-      }
-    });
-  }
-  tryConnect();
+function sendNetMsg(m){
+ if(!connected||socket.readyState!==1){statusLine('Нет связи с сервером');return false}
+ socket.send(JSON.stringify(m));return true;
 }
-
-function sendNetMsg(obj) {
-  if(obj.type==='STATE'){
-    // Send a fresh clock snapshot without resetting the host's running clock.
-    const clockState = { ...obj.state, time: { ...obj.state.time } };
-    if (clockState.turn && !clockState.winner) clockState.time[clockState.turn] = left(clockState.turn);
-    obj = { ...obj, pauseMs: Math.max(0,pauseUntil-Date.now()), state: { ...clockState, sunstrikes: [] } };
-  }
-  if(obj.type==='HOST')obj.ban=ban;
-  if (mqttClient && mqttClient.connected) {
-    mqttClient.publish(topicName, JSON.stringify({ ...obj, sender: myClientId }));
-  }
+function createRoom(){sendNetMsg({type:'CREATE',format})}
+function joinRoom(){sendNetMsg({type:'JOIN',code:el('join-code-input').value.trim().toUpperCase()})}
+function leaveRoom(){if(mode==='online')sendNetMsg({type:'LEAVE'});else location.reload()}
+function findGame(){sendNetMsg({type:queued?'LEAVE':'QUEUE'})}
+function contactList(target,items,label,type){
+ const box=el(target);box.replaceChildren()
+ for(const item of items){
+   const button=document.createElement('button')
+   button.className='btn'
+   button.textContent=label+item.name
+   button.onclick=()=>sendNetMsg({type,ref:item.ref||item.id})
+   box.append(button)
+ }
 }
-
-function createRoom() {
-  mode = "online";
-  mySide = "w";
-  roomCode = format+genCode();
-  hostClientId = myClientId;
-  remoteClientId = null;
-  picks = { w: null, b: null };
-  state = null;
-  selected = null;
-  castSkill = null;
-  actionLock = false;
-  pendingActionId = null;
-  lastProcessedActionId = null;
-
-  connectMqtt(roomCode, true, () => {
-    document.getElementById("screen-lobby").classList.add("hidden");
-    document.getElementById("screen-pick").classList.remove("hidden");
-    document.getElementById("room-share-area").classList.remove("hidden");
-    document.getElementById("display-room-code").innerText = roomCode;
-    applyStaticAssets();
-    draft();
-  });
+let contacts=[]
+function connect(){
+ if(!endpoint){statusLine('Онлайн доступен на игровом сервере');return}
+ socket=new WebSocket(endpoint)
+ socket.onopen=()=>{
+   let key;
+   try{key=localStorage.getItem('dc.key')}catch{}
+   if(!key){
+     key=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
+     try{localStorage.setItem('dc.key',key)}catch{}
+   }
+   socket.send(JSON.stringify({type:'LOGIN',init:window.Telegram?.WebApp?.initData||'',key}))
+ }
+ socket.onclose=e=>{
+   connected=false
+   if(mode!=='online'||state?.winner)return
+   if(e.code===4001)return statusLine('Игра открыта в другом окне')
+   if(e.code===4003)return statusLine('Ошибка входа. Открой игру заново через Telegram')
+   statusLine('Восстанавливаем связь…')
+   setTimeout(connect,retry);retry=Math.min(10000,retry*2)
+ }
+ socket.onmessage=e=>{
+   const m=JSON.parse(e.data)
+   if(m.type==='PROFILE'){
+     connected=true;retry=1000;verified=m.verified
+     el('account').textContent=m.player.name+(verified?' · '+m.player.mmr+' MMR':' · без рейтинга')
+     el('recent').textContent=m.history.map(g=>new Date(g.played).toLocaleDateString('ru-RU')+' · '+formats[g.mode].name+' · '+g.name+' · '+(g.won?'Победа':'Поражение')+(g.rated?(g.won?' +25':' −25'):'')).join('\n')||'Пока нет партий'
+     contacts=m.friends
+     contactList('friends',contacts,'Удалить · ','REMOVE')
+     if(!contacts.length)el('friends').textContent='Добавляй соперников из истории партий.'
+     const history=el('recent').textContent
+     contactList('recent',m.history,'+ В друзья · ','ADD')
+     el('recent').prepend(history+'\n')
+     el('leaders').textContent=m.top.map((p,i)=>(i+1)+'. '+p.name+' · '+p.mmr).join('\n')||'Пока нет рейтинговых партий'
+     if(!state)statusLine(verified?'Telegram подключён':'Для рейтинга открой игру в Telegram')
+     if(queued)sendNetMsg({type:'QUEUE'})
+     return
+   }
+   if(mode!=='online')return
+   if(m.type==='INVITE'&&!queued&&!roomCode&&confirm(m.name+' приглашает в игру. Войти?'))sendNetMsg({type:'JOIN',code:m.code})
+   if(m.type==='ERROR')return statusLine(m.text)
+   if(m.type==='CANCEL')return location.reload()
+   if(m.type==='WAIT'){
+     queued=true;lockLobby(true);el('queue').disabled=false
+     el('queue').textContent='Отменить поиск';return statusLine('Ищем соперника…')
+   }
+   if(m.type==='FACE')return react(mySide==='w'?'b':'w',m.id)
+   if(m.type!=='ROOM')return
+   queued=false;lockLobby(false);choose(m.format)
+   mySide=m.side;roomCode=m.code;picks=m.picks;ban=m.ban;ranked=m.rated
+   el('screen-lobby').classList.add('hidden')
+   if(!m.state){
+     el('screen-pick').classList.remove('hidden')
+     el('room-share-area').classList.remove('hidden')
+     el('display-room-code').textContent=ranked?'Ranked':roomCode
+     el('conn-status').textContent=m.paired?'Соперник найден · 90 с на выбор':'Отправь код другу'
+     for(const key of Object.keys(HERO_BASE))el('card-'+key).classList.toggle('picked',key===picks[mySide])
+     contactList('invite',m.paired?[]:contacts,'Пригласить · ','INVITE');draft();updatePickUI();applyStaticAssets();return
+   }
+   if(!state||state.turn!==m.state.turn||actionLock||m.state.paused){selected=null;castSkill=null}
+   state=m.state;actionLock=false;pauseUntil=Date.now()+m.pauseMs;tickStart=performance.now()
+   if(m.animation)triggerBoardAnimation(m.animation,false)
+   showGameScreen();renderAll()
+ }
 }
-
-function joinRoom() {
-  const code = document.getElementById("join-code-input").value.trim().toUpperCase();
-  if(!/^[TAR][A-HJ-NP-Z2-9]{4}$/.test(code)){
-    el('lobby-status').innerText='Введи новый код из 5 символов.';
-    return;
-  }
-  choose(code[0]);
-  mode = "online";
-  mySide = "b";
-  roomCode = code;
-  hostClientId = null;
-  remoteClientId = null;
-  picks = { w: null, b: null };
-  state = null;
-  selected = null;
-  castSkill = null;
-  actionLock = false;
-  pendingActionId = null;
-  lastProcessedActionId = null;
-
-  connectMqtt(roomCode, false, () => {
-    sendNetMsg({ type: "JOIN" });
-    document.getElementById("screen-lobby").classList.add("hidden");
-    document.getElementById("screen-pick").classList.remove("hidden");
-    document.getElementById("pick-turn-label").innerText = "Выбери героя (ты играешь за Чёрных):";
-    applyStaticAssets();
-    draft();
-  });
-}
-
-function handleNetMsg(msg) {
-  if (!msg || typeof msg !== "object" || typeof msg.sender !== "string" || msg.sender.length < 1 || msg.sender.length > 80) return;
-
-  if(mode==='online'&&state&&!state.winner&&msg.sender===(mySide==='w'?remoteClientId:hostClientId)){
-    if(msg.type==='FACE')return react(mySide==='w'?'b':'w',msg.id);
-    if(mySide==='w'&&msg.type==='BREAK')return hostBreak('b',msg);
-    if(mySide==='b'&&msg.type==='OFFER'){
-      if(msg.revision!==state.revision+1||!validBreak({...state,offer:msg.offer,revision:msg.revision})){
-        sendNetMsg({type:'RESYNC'});return;
-      }
-      state.offer=msg.offer;
-      state.revision=msg.revision;
-      renderSocial();return;
-    }
-  }
-  if (mySide === "b" && msg.type === "HOST" && typeof msg.host === "string" && msg.sender === msg.host) {
-    if (hostClientId && hostClientId !== msg.sender) return;
-    const firstHostMessage = !hostClientId;
-    hostClientId = msg.sender;
-    if(format==='R'&&(msg.ban===''||Object.hasOwn(HERO_BASE,msg.ban)))ban=msg.ban;
-    draft();
-    if(picks.b&&!state)sendNetMsg({type:'PICK',side:'b',hero:picks.b});
-    if (firstHostMessage) sendNetMsg({ type: "JOIN" });
-    return;
-  }
-
-  if (mySide === "w") {
-    if (msg.type === "JOIN") {
-      if (remoteClientId && remoteClientId !== msg.sender) return;
-      if (!remoteClientId) remoteClientId = msg.sender;
-      document.getElementById("conn-status").innerText = "✅ Второй игрок подключился!";
-      document.getElementById("conn-status").style.color = "#3fb950";
-      sendNetMsg({ type: "HOST", host: myClientId });
-      if (picks.w) sendNetMsg({ type: "PICK", side: "w", hero: picks.w });
-      // Важно при переподключении: новый или вернувшийся гость получает текущую доску.
-      if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
-      return;
-    }
-    if (msg.sender !== remoteClientId) return;
-    if(msg.type==='BAN'&&format==='R'&&!state&&ban===null&&(msg.key===''||Object.hasOwn(HERO_BASE,msg.key))){
-      ban=msg.key;draft();sendNetMsg({type:'HOST',host:myClientId});return;
-    }
-    if(msg.type==='RESIGN'&&state){finish('b','quit');syncState();return}
-    if (msg.type === "PICK" && msg.side === "b" && allowed(msg.hero) && !state) {
-      picks.b = msg.hero;
-      updatePickUI();
-      if (picks.w && picks.b) initMatch();
-    } else if (msg.type === "RESYNC") {
-      if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
-    } else if (msg.type === "ACTION") {
-      const actionId = typeof msg.actionId === "string" ? msg.actionId : null;
-      if (actionId && actionId === lastProcessedActionId) {
-        if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
-        return;
-      }
-      if (!state || state.paused || state.turn !== "b" || state.winner) {
-        console.warn("Отклонено сетевое действие: сейчас не ход чёрных.");
-        if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
-        return;
-      }
-      const payload = msg.payload;
-      // Use the active player's displayed remaining time as the shared clock value.
-      if (payload && Number.isFinite(payload.clockRemaining) && payload.clockRemaining >= 0) {
-        state.time.b = Math.min(left("b"), Math.min(budget(), payload.clockRemaining));
-        tickStart = performance.now();
-      }
-      const accepted = handleRemoteAction(payload, true);
-      if (accepted && actionId) lastProcessedActionId = actionId;
-      if (!accepted && state) sendNetMsg({ type: "STATE", state });
-    }
-    return;
-  }
-
-  if (mySide === "b" && msg.sender === hostClientId) {
-    if (msg.type === "PICK" && msg.side === "w" && allowed(msg.hero)) {
-      picks.w = msg.hero;
-      updatePickUI();
-    } else if (msg.type === "STATE" && isValidNetworkState(msg.state)) {
-      if(!validBreak(msg.state)||!Number.isFinite(msg.pauseMs)||msg.pauseMs<0||msg.pauseMs>3600000)return;
-      state = msg.state;
-      pauseUntil=state.paused?Date.now()+msg.pauseMs:0;
-      tickStart=performance.now();
-      selected = null;
-      castSkill = null;
-      triggerBoardAnimation(msg.animation || null, false);
-      actionLock = false;
-      pendingActionId = null;
-      showGameScreen();
-      renderAll();
-    }
-  }
-}
-
-function isValidNetworkState(netState) {
-  if (!netState || typeof netState !== "object") return false;
-  if(!netState.time||!['w','b'].every(k=>Number.isFinite(netState.time[k])&&netState.time[k]>=0&&netState.time[k]<=budget()))return false;
-  if (!Array.isArray(netState.board) || netState.board.length !== 8) return false;
-  if (netState.turn !== "w" && netState.turn !== "b") return false;
-  if (!(netState.winner === null || netState.winner === "w" || netState.winner === "b")) return false;
-  if (typeof netState.log !== "string" || !Array.isArray(netState.sunstrikes) || !Array.isArray(netState.iceWalls || [])) return false;
-
-  const heroCount = { w: 0, b: 0 };
-  const numericNonNegative = value => Number.isFinite(value) && value >= 0;
-  for (const row of netState.board) {
-    if (!Array.isArray(row) || row.length !== 8) return false;
-    for (const piece of row) {
-      if (piece === null) continue;
-      if (!piece || typeof piece !== "object") return false;
-      if (piece.color !== "w" && piece.color !== "b") return false;
-      if (!["P", "R", "N", "B", "Q", "H"].includes(piece.type)) return false;
-      if (!Number.isFinite(piece.hp) || piece.hp <= 0 || !Number.isFinite(piece.maxHp) || piece.maxHp <= 0 || piece.hp > piece.maxHp) return false;
-      if (!numericNonNegative(piece.atk) || !numericNonNegative(piece.stunned) || !numericNonNegative(piece.coldSnap) || !numericNonNegative(piece.burn) || !numericNonNegative(piece.disarmed || 0) || !numericNonNegative(piece.alacrityTurns || 0) || !numericNonNegative(piece.alacrityBonus || 0)) return false;
-      if (piece.type === "H") {
-        heroCount[piece.color]++;
-        if (!allowed(piece.heroKey)) return false;
-        if (!Number.isFinite(piece.mana) || piece.mana < 0 || !Number.isFinite(piece.maxMana) || piece.maxMana <= 0 || piece.mana > piece.maxMana) return false;
-        if (!numericNonNegative(piece.invis) || !numericNonNegative(piece.turnCount)) return false;
-        if (!piece.cds || typeof piece.cds !== "object") return false;
-        for (const key of ["s1", "s2", "SS", "METEOR", "TORNADO", "GW", "CS", "ALACRITY", "FORGE", "ICEWALL"]) {
-          if (!numericNonNegative(piece.cds[key])) return false;
-        }
-        if (!Array.isArray(piece.orbs) || piece.orbs.length !== 3 || !piece.orbs.every(o => ["Q", "W", "E"].includes(o))) return false;
-        if (!Array.isArray(piece.invoked) || piece.invoked.length > 2 || !piece.invoked.every(id => Object.values(INVOKER_RECIPES).some(sp => sp.id === id))) return false;
-      }
-    }
-  }
-  if (netState.winner === null && (heroCount.w !== 1 || heroCount.b !== 1)) return false;
-  if(['clock','quit'].includes(netState.reason)){
-    if(!netState.winner||heroCount.w!==1||heroCount.b!==1)return false;
-  }else{
-  if (netState.winner === "w" && (heroCount.w !== 1 || heroCount.b !== 0)) return false;
-  if (netState.winner === "b" && (heroCount.b !== 1 || heroCount.w !== 0)) return false;
-  }
-  for (const wall of (netState.iceWalls || [])) {
-    if (!wall || !Array.isArray(wall.cells) || wall.cells.length !== 4 || !Number.isInteger(wall.turns) || wall.turns < 1 || !["w", "b"].includes(wall.owner)) return false;
-    if (!wall.cells.every(pos => pos && Number.isInteger(pos.r) && Number.isInteger(pos.c) && pos.r >= 0 && pos.r < 8 && pos.c >= 0 && pos.c < 8)) return false;
-  }
-  for (const strike of netState.sunstrikes) {
-    if (!strike || !Number.isInteger(strike.r) || !Number.isInteger(strike.c) || strike.r < 0 || strike.r > 7 || strike.c < 0 || strike.c > 7) return false;
-    if ((strike.color !== "w" && strike.color !== "b") || !Number.isInteger(strike.turns) || strike.turns < 1) return false;
-  }
-  return true;
-}
+window.addEventListener('load',connect)
 
 function copyRoomCode() {
   if (navigator.clipboard) navigator.clipboard.writeText(roomCode);
@@ -899,17 +697,14 @@ function startHotseat() {
 
 function pickHero(heroKey) {
   if(state)return;
-  if(mode==='online'&&mySide==='b'&&!hostClientId)return;
+
   if(format==='R'&&ban===null){sendBan(heroKey);return}
   if(!allowed(heroKey))return;
   if(mode==='bot'){
     picks={w:heroKey,b:heroKey==='SF'?'WK':heroKey==='WK'?'SF':Math.random()<.5?'SF':'WK'};
     initMatch();return;
   }
-  if (mode === "online" && mqttClient && !mqttClient.connected) {
-    document.getElementById("pick-status").innerText = "Нет соединения с комнатой. Подожди подключения.";
-    return;
-  }
+
   if (mode === "hotseat") {
     picks[hotseatPickTurn] = heroKey;
     if (hotseatPickTurn === "w") {
@@ -922,15 +717,7 @@ function pickHero(heroKey) {
     return;
   }
 
-  picks[mySide] = heroKey;
-  document.querySelectorAll(".hero-card").forEach(c => c.classList.remove("picked"));
-  document.getElementById("card-" + heroKey).classList.add("picked");
-  updatePickUI();
-
-  sendNetMsg({ type: "PICK", side: mySide, hero: heroKey });
-  if (mySide === "w" && picks.w && picks.b) {
-    initMatch();
-  }
+  sendNetMsg({type:'PICK',hero:heroKey});
 }
 
 function updatePickUI() {
@@ -1004,11 +791,7 @@ function initMatch() {
   renderAll();
 }
 
-function syncState() {
-  if (mode === "online" && mySide === "w") {
-    sendNetMsg({ type: "STATE", state, animation: boardAnimation });
-  }
-}
+function syncState() {}
 
 function showGameScreen() {
   document.getElementById("screen-pick").classList.add("hidden");
@@ -1208,6 +991,7 @@ function renderHud(elId, side, viewer) {
   const el = document.getElementById(elId);
   const hObj = getHero(side);
   if (!hObj) {
+    if(state.hidden&&side!==viewer){el.textContent="👻 Invoker невидим";return}
     el.innerHTML = `<span style="color:#f85149; font-weight:700;">💀 Герой повержен</span>`;
     return;
   }
@@ -1344,20 +1128,10 @@ function renderControls(viewer) {
 // ДЕЙСТВИЯ ИГРОКА (ЛОКАЛЬНО И ПО СЕТИ)
 // ==========================================
 function dispatchAction(payload) {
-  if(state.paused)return;
-  if (mode === "online" && mySide === "b") {
-    actionLock = true;
-    const actionId = myClientId + "_" + (++actionSequence);
-    pendingActionId = actionId;
-    renderAll();
-    sendNetMsg({ type: "ACTION", payload: { ...payload, clockRemaining: left(mySide) }, actionId });
-    // Не разблокируем ход вслепую: запрашиваем у ведущего актуальное состояние.
-    setTimeout(() => {
-      if (actionLock && pendingActionId === actionId) sendNetMsg({ type: "RESYNC" });
-    }, 3500);
-  } else {
-    handleRemoteAction(payload);
-  }
+ if(state.paused||actionLock)return;
+ if(mode!=='online')return handleRemoteAction(payload);
+ actionLock=sendNetMsg({type:'ACTION',revision:state.revision,payload});
+ renderAll();
 }
 
 function getForgeSpawnCell(hr,hc,color) {
@@ -1975,7 +1749,7 @@ const el=id=>document.getElementById(id);
 const formats={
  T:{name:'TURBO',color:'#67e6bb',icon:'M14 1 4 14h7L9 23l11-14h-7z',sub:'15 с на ход · SF и WK',info:'Оба героя со всеми способностями. Без рейтинга.'},
  A:{name:'ALL PICK',color:'#88bfff',icon:'M5 2h14l-2 5H7zm2 7h10v6l3 5H4l3-5zm-4 13h18v2H3z',sub:'30 с на ход · Все герои',info:'Обычная партия без рейтинга. Ориентир — 10–20 минут.'},
- R:{name:'RANKED',color:'#ffd183',icon:'M2 5l5 5 5-8 5 8 5-5-3 13H5zm3 15h14v2H5z',sub:'10 мин каждому · Бан и выбор',info:'Онлайн по коду. Чёрные могут исключить одного героя для обоих. За результат ±25 MMR. Рейтинг хранится только в этом браузере.'}
+ R:{name:'RANKED',color:'#ffd183',icon:'M2 5l5 5 5-8 5 8 5-5-3 13H5zm3 15h14v2H5z',sub:'10 мин каждому · Бан и выбор',info:'Чёрные могут исключить одного героя. Автоподбор через Telegram · ±25 MMR. По коду — без рейтинга.'}
 };
 let format='T', ban=null, saved=false, thinking=false, tickStart=0, busy=false;
 const storageKey='dc.profile.2';
@@ -1985,7 +1759,7 @@ try{
  if(data && Number.isFinite(data.mmr) && Array.isArray(data.history))profile=data;
 }catch{}
 function showProfile(){
- el('profile').textContent='Локальный MMR '+profile.mmr+' · Победы онлайн '+profile.wins+'/'+profile.games;
+ el('profile').textContent='История на устройстве';
  el('history').textContent=profile.history.join('\n')||'Здесь появятся последние 15 партий.';
 }
 function choose(k){
@@ -1994,6 +1768,7 @@ function choose(k){
  const f=formats[k];
  for(const key of Object.keys(formats))el('fmt'+key).setAttribute('aria-pressed',String(key===k));
  el('description').textContent=f.info;
+ el('queue').classList.toggle('hidden',k!=='R');
  el('bot').classList.toggle('hidden',k==='R');
  el('local').classList.toggle('hidden',k==='R');
  el('pickMode').textContent=f.name;
@@ -2011,7 +1786,7 @@ function allowed(key){
  return Object.hasOwn(HERO_BASE,key) && (format!=='T'||key!=='INV') && (format!=='R'||(ban!==null&&key!==ban));
 }
 function draft(){
- const waiting=mode==='online'&&mySide==='b'&&!hostClientId;
+ const waiting=false;
  const banning=format==='R'&&ban===null;
  const mayBan=banning&&mySide==='b'&&!waiting;
  el('skip').classList.toggle('hidden',!mayBan);
@@ -2020,7 +1795,7 @@ function draft(){
  (ban?'Бан — '+HERO_BASE[ban].name+'. ':'')+'Выбери героя '+(mySide==='w'?'за белых':'за чёрных');
 }
 function sendBan(key){
- if(format!=='R'||mySide!=='b'||!hostClientId||ban!==null)return;
+ if(format!=='R'||mySide!=='b'||ban!==null)return;
  sendNetMsg({type:'BAN',key});
 }
 function startBot(){
@@ -2033,17 +1808,12 @@ function record(){
  saved=true;
  const win=state.winner===mySide;
  const result=mode==='hotseat'?(state.winner==='w'?'Победили белые':'Победили чёрные'):win?'Победа':'Поражение';
- let suffix='';
- if(mode==='online'){
-  profile.games++;if(win)profile.wins++;
-  if(format==='R'){
-   profile.mmr+=win?25:-25;
-   suffix=(win?' +25':' −25')+' MMR · '+profile.mmr;
-  }
- }
+ let suffix=ranked?(win?' +25 MMR':' −25 MMR'):'';
+ if(mode!=='online'){
  profile.history.unshift(new Date().toLocaleDateString('ru-RU')+' · '+formats[format].name+' · '+({bot:'бот',hotseat:'вдвоём',online:'онлайн'})[mode]+' · '+result+suffix);
  profile.history.length=Math.min(15,profile.history.length);
  try{localStorage.setItem(storageKey,JSON.stringify(profile))}catch{suffix+=' · Сохранение недоступно'}
+ }
  el('result').textContent=result+suffix;
  el('result').classList.remove('hidden');
  el('quit').classList.add('hidden');
@@ -2066,7 +1836,7 @@ function finish(loser,why){
 }
 function quitGame(){
  if(!state||state.winner||!confirm('Сдаться и завершить партию?'))return;
- if(mode==='online'&&mySide==='b')sendNetMsg({type:'RESIGN'});
+ if(mode==='online')sendNetMsg({type:'RESIGN'});
  else finish(activeControlSide(),'quit');
 }
 function clockText(ms){
@@ -2078,7 +1848,7 @@ function updateClock(){
  if(!state||state.winner)return;
  if(state.paused){
   const remaining=Math.max(0,pauseUntil-Date.now());
-  if(!remaining&&mySide==='w')resumeMatch();
+  if(!remaining&&mode!=='online')resumeMatch();
   else{
    el('socialText').textContent=remaining?'Пауза · '+clockText(remaining):'Синхронизация…';
    if(!remaining&&Date.now()-lastPauseSync>2000){
@@ -2089,7 +1859,7 @@ function updateClock(){
  const ms=left(state.turn);
  el('clock').textContent=format==='R'?'○ '+clockText(left('w'))+'  ● '+clockText(left('b')):clockText(ms);
  el('clock').style.color=ms<=5000?'#ff806c':'#d7e5f7';
- if(state.paused||ms>0||mySide==='b')return false;
+ if(state.paused||ms>0||mode==='online')return false;
  if(format==='R')finish(state.turn,'clock');
  else{
   state.log='Время вышло. Пропуск хода.';
@@ -2165,7 +1935,7 @@ function react(side,id){
  nextFace[side]=performance.now()+3000;
  if(side===mySide){
   toggleFaces(false);
-  if(!mqttClient?.connected)return bubble('Нет связи с соперником');
+  if(!connected)return bubble('Нет связи с соперником');
   sendNetMsg({type:'FACE',id});
   el('faces').disabled=true;
   setTimeout(()=>el('faces').disabled=false,3000);
@@ -2218,10 +1988,9 @@ el('breakForm').onsubmit=e=>{
  breakCommand('propose',seconds);
 };
 function breakCommand(command,seconds){
- if(!mqttClient?.connected)return bubble('Нет связи с соперником');
+ if(!connected)return bubble('Нет связи с соперником');
  const msg={type:'BREAK',command,seconds,revision:state.revision};
- if(mySide==='w')hostBreak('w',msg);
- else sendNetMsg(msg);
+ sendNetMsg(msg);
 }
 function resumeMatch(){
  // Charge only the time elapsed after automatic expiry, even in a background tab.

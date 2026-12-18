@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "pg": "^8.23.1",
+    "ws": "^8.23.3"
+  },
+  "name": "dota-chess",
+  "scripts": {
+    "test": "node build.cjs && node --test test.cjs",
+    "start": "node build.cjs && node server.cjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3"
+  }
+}
