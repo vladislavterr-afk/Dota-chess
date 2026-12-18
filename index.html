@@ -402,6 +402,16 @@ summary{cursor:pointer;color:#dae4f6}
         <div class="name">Wraith King</div>
         <div class="sub">1050 HP | Rebirth</div>
       </div>
+      <div class="hero-card" id="card-LS" onclick="pickHero('LS')">
+        <img data-asset="life_stealer.png" alt="Lifestealer">
+        <div class="name">Lifestealer</div>
+        <div class="sub">660 HP | 350 ATK</div>
+      </div>
+      <div class="hero-card" id="card-PUDGE" onclick="pickHero('PUDGE')">
+        <img data-asset="pudge.png" alt="Pudge">
+        <div class="name">Pudge</div>
+        <div class="sub">900 HP | 215 ATK</div>
+      </div>
     </div>
     <p id="pick-status" style="font-size:12px; color:var(--muted); text-align:center; margin-top:10px;"></p>
 <button id="skip" class="btn hidden" onclick="sendBan('')">Пропустить бан</button>
@@ -499,6 +509,8 @@ applyStaticAssets();
 // БАЛАНС И КОНФИГУРАЦИЯ ГЕРОЕВ
 // ==========================================
 const FILES = {
+  PUDGE: "pudge.png",
+  LS: "life_stealer.png",
   INV: "invoker.gif",
   SF: "sf_icon.gif",
   WK: "skeleton_king (1).png",
@@ -517,6 +529,8 @@ const FILES = {
 };
 
 const HERO_BASE = {
+  PUDGE: {name:"Pudge", hp:900, mana:250, regen:30, atk:215, file:FILES.PUDGE},
+  LS: {name:"Lifestealer", hp:660, mana:255, regen:25, atk:350, file:FILES.LS},
   INV: { name: "Invoker", hp: 900, mana: 350, regen: 40, atk: 180, file: FILES.INV },
   SF:  { name: "Shadow Fiend", hp: 1000, mana: 300, regen: 30, atk: 230, file: FILES.SF },
   WK:  { name: "Wraith King", hp: 1050, mana: 250, regen: 30, atk: 205, file: FILES.WK }
@@ -530,6 +544,16 @@ const PIECE_STATS = {
   Q: { hp: 400, atk: 500, w: "♕", b: "♛" }
 };
 
+const HERO_SKILLS = {
+  LS: [
+    {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:125, cd:4, target:true, info:'Союзник в радиусе 2. Выйди на следующем ходу или потеряешь 220 HP. Фигура погибнет.'},
+    {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Ход сохраняется. 2 хода · шаг до 2 клеток, +30% атаки. Без регена маны 3 хода.'}
+  ],
+  PUDGE: [
+    {id:'HOOK', name:'Meat Hook', icon:'pudge_meat_hook', mana:75, cd:2, target:true, info:'80 урона и притяжение по прямой или диагонали до 3 клеток.'},
+    {id:'ROT', name:'Rot', icon:'pudge_rot', mana:90, cd:3, info:'60 урона соседним врагам в конце этого и следующего хода.'}
+  ]
+};
 const INVOKER_RECIPES = {
   "EEE": { id: "SS", name: "Sun Strike", mana: 110, cd: 3, file: FILES.SS },
   "EEW": { id: "METEOR", name: "Chaos Meteor", mana: 140, cd: 3, file: FILES.METEOR },
@@ -802,6 +826,7 @@ function getHero(color) {
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const p = state.board[r][c];
+      if (p?.guest?.color === color) return {p:p.guest, r, c, host:p};
       if (p && p.color === color && p.type === "H") return { p, r, c };
     }
   }
@@ -972,10 +997,10 @@ function renderAll() {
           hpWrap.appendChild(hpFill);
           cell.appendChild(hpWrap);
 
-          if (p.stunned > 0 || p.coldSnap > 0 || p.disarmed > 0 || p.alacrityTurns > 0 || p.burn > 0) {
+          if (p.guest || p.rot || p.rage || p.stunned > 0 || p.coldSnap > 0 || p.disarmed > 0 || p.alacrityTurns > 0 || p.burn > 0) {
             const badge = document.createElement("div");
             badge.className = "status-badge";
-            badge.innerText = (p.stunned > 0 ? "💫" : "") + (p.disarmed > 0 ? "🧊" : "") + (p.alacrityTurns > 0 ? "⚡" : "") + (p.burn > 0 ? "🔥" : "");
+            badge.innerText = (p.guest ? "🩸" : p.rot ? "☣️" : p.rage ? "💢" : "") + (p.stunned > 0 ? "💫" : "") + (p.disarmed > 0 ? "🧊" : "") + (p.alacrityTurns > 0 ? "⚡" : "") + (p.burn > 0 ? "🔥" : "");
             cell.appendChild(badge);
           }
         }
@@ -1005,7 +1030,7 @@ function renderHud(elId, side, viewer) {
       <img src="${assetUrl(HERO_BASE[h.heroKey].file)}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}">
       <div>
         <div style="font-weight:700;">${side === "w" ? "⚪" : "⚫"} ${HERO_BASE[h.heroKey].name} ${h.invis > 0 ? "(👻 " + h.invis + " х.)" : ""}</div>
-        <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : h.atk}</div>
+        <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : attackPower(h)}${h.rage ? " · Rage ×"+h.rage : ""}${h.rot ? " · Rot ×"+h.rot : ""}${h.noMana ? " · Без регена ×"+h.noMana : ""}</div>
       </div>
     </div>
     <div class="bars">
@@ -1093,6 +1118,22 @@ function renderControls(viewer) {
         </div>
       </button>
     `;
+  } else if (hObj.host) {
+    html += `<button class="skill-btn" onclick="castInstant('EXIT')" ${isMyTurn()?'':'disabled'}>
+      <img src="${assetUrl('life_stealer_infest.png')}"><div class="skill-info">
+      <span class="skill-title">Выйти · ${cellName(hObj.r,hObj.c)}</span>
+      <span class="skill-meta">Фигура погибнет. Пропуск выхода стоит 220 HP.</span></div></button>`;
+  } else if (HERO_SKILLS[h.heroKey]) {
+    for(const sp of HERO_SKILLS[h.heroKey]){
+      const cd=h.cds[sp.id]||0;
+      const blocked=!canAct || h.disarmed>0 || cd || h.mana<sp.mana;
+      html += `<button class="skill-btn ${castSkill===sp.id?'active-cast':''}"
+        onclick="${sp.target?'toggleCast':'castInstant'}('${sp.id}')" ${blocked?'disabled':''}>
+        <img src="${assetUrl(sp.icon+'.png')}"><div class="skill-info">
+        <span class="skill-title">${sp.name}</span>
+        <span class="skill-meta">${cd?'КД: '+cd+' х.':sp.mana+' MP · КД '+sp.cd}</span>
+        <span class="skill-meta" style="white-space:normal">${sp.info}</span></div></button>`;
+    }
   } else if (h.heroKey === "WK") {
     const cd1 = h.cds.s1, cd2 = h.cds.s2;
     const locked = h.turnCount < 3;
@@ -1156,9 +1197,16 @@ function validateAction(act) {
     return getValidMoves(act.r1, act.c1).some(m => m.r === act.r2 && m.c === act.c2);
   }
 
+  if (hObj.host) return act.type==='INSTANT' && act.skill==='EXIT';
   if (h.stunned > 0) return false;
   if (h.disarmed > 0 && ((act.type === "CAST" && act.skill !== "ALACRITY") || act.type === "INSTANT" || act.type === "ICEWALL")) return false;
 
+  const sp=HERO_SKILLS[h.heroKey]?.find(s=>s.id===act.skill);
+  if (sp && (act.type==='CAST'||act.type==='INSTANT')) {
+    if(h.mana<sp.mana || h.cds[sp.id]>0) return false;
+    return sp.target ? act.type==='CAST' && getCastTargets(sp.id).some(t=>t.r===act.r && t.c===act.c)
+                     : act.type==='INSTANT';
+  }
   if (act.type === "ORB") {
     return h.heroKey === "INV" && Array.isArray(h.orbs) && h.orbs.length === 3 && ["Q", "W", "E"].includes(act.orb);
   }
@@ -1397,7 +1445,9 @@ function getValidMoves(r1, c1) {
       } else if (p.type === "N") {
         if ((ar === 1 && ac === 2) || (ar === 2 && ac === 1)) moves.push({ r: r2, c: c2 });
       } else if (p.type === "H") {
-        if (Math.max(ar, ac) === 1) moves.push({ r: r2, c: c2 });
+        const distance=Math.max(ar,ac);
+        if (distance===1 || (distance===2 && p.rage && !target && canStepTwice(r1,c1,r2,c2)))
+          moves.push({r:r2,c:c2});
       } else if (["R", "B", "Q"].includes(p.type)) {
         if (p.type === "R" && dr !== 0 && dc !== 0) continue;
         if (p.type === "B" && ar !== ac) continue;
@@ -1414,6 +1464,13 @@ function getValidMoves(r1, c1) {
     }
   }
   return moves;
+}
+
+function canStepTwice(r1,c1,r2,c2){
+  for(let r=r1-1;r<=r1+1;r++) for(let c=c1-1;c<=c1+1;c++){
+    if(state.board[r]?.[c]===null && !isWallAt(r,c) && Math.max(Math.abs(r-r2),Math.abs(c-c2))===1) return true;
+  }
+  return false;
 }
 
 function isClearSkillPath(r1, c1, r2, c2) {
@@ -1441,7 +1498,12 @@ function getCastTargets(skillId) {
       const ar = Math.abs(dr), ac = Math.abs(dc);
       const t = state.board[r][c];
 
-      if (skillId === "SS") {
+      if(skillId==='INFEST'){
+        if(t?.color===state.turn && t.type!=='H' && Math.max(ar,ac)<=2) targets.push({r,c});
+      } else if(skillId==='HOOK'){
+        if(t && t.color!==state.turn && !t.invis && Math.max(ar,ac)<=3 &&
+           (!ar || !ac || ar===ac) && isClearSkillPath(hr,hc,r,c)) targets.push({r,c});
+      } else if (skillId === "SS") {
         if (Math.max(ar, ac) <= 4) targets.push({ r, c });
       } else if (skillId === "METEOR" || skillId === "TORNADO") {
         if (Math.max(ar, ac) === 1) targets.push({ r, c });
@@ -1466,6 +1528,19 @@ function getCastTargets(skillId) {
 // ==========================================
 // ВЫПОЛНЕНИЕ АТАК, УРОНА И СКИЛЛОВ
 // ==========================================
+function attackPower(p){return p.rage ? Math.round(p.atk*1.3) : p.atk}
+function emerge(r,c,late=false){
+  const hero=state.board[r][c].guest;
+  state.board[r][c]=hero;
+  state.log+=' Lifestealer вышел. Фигура погибла.';
+  if(late) applyDamage(r,c,Math.round(hero.maxHp/3),'Infest');
+}
+function paySkill(h,id){
+  const sp=HERO_SKILLS[h.heroKey].find(s=>s.id===id);
+  h.mana-=sp.mana;
+  h.cds[id]=sp.cd;
+  state.log=sp.name+'!';
+}
 function applyDamage(r, c, dmg, srcName) {
   const t = state.board[r][c];
   if (!t) return;
@@ -1473,6 +1548,7 @@ function applyDamage(r, c, dmg, srcName) {
   state.log += ` ${srcName} (${cellName(r, c)}): -${dmg} HP!`;
 
   if (t.hp <= 0) {
+    if(t.guest) return emerge(r,c);
     if (t.type === "H" && t.heroKey === "WK" && t.turnCount >= 3 && t.mana >= 150 && t.cds.s2 === 0) {
       t.hp = 400;
       t.mana -= 150;
@@ -1490,7 +1566,20 @@ function executeInstantSkill(skillId) {
   if (!hObj || hObj.p.stunned > 0 || !validateAction({ type: "INSTANT", skill: skillId })) return;
   const { p: h, r: hr, c: hc } = hObj;
 
-  if (skillId === "GW") {
+  if(skillId==='EXIT'){
+    state.log='Infest.';
+    emerge(hr,hc);
+  } else if(skillId==='RAGE'){
+    paySkill(h,skillId);
+    h.rage=2;
+    h.noMana=3;
+    selected=null; castSkill=null;
+    syncState(); renderAll();
+    return;
+  } else if(skillId==='ROT'){
+    paySkill(h,skillId);
+    h.rot=2;
+  } else if (skillId === "GW") {
     triggerBoardAnimation({ type: "skill", skill: "GW", cells: [{ r: hr, c: hc }] }, false);
     h.mana -= 100;
     h.cds.GW = 3;
@@ -1558,7 +1647,21 @@ function executeTargetSkill(skillId, r, c) {
   // Для Sun Strike клетку показываем только при срабатывании в endTurn.
   triggerBoardAnimation(skillId === "SS" ? null : { type: "skill", skill: skillId, cells: [{ r, c }] }, false);
 
-  if (skillId === "SS") {
+  if(skillId==='INFEST'){
+    paySkill(h,skillId);
+    state.board[hr][hc]=null;
+    const host=state.board[r][c];
+    host.guest=h;
+    host.infest=2;
+  } else if(skillId==='HOOK'){
+    paySkill(h,skillId);
+    const victim=state.board[r][c];
+    applyDamage(r,c,80,'Meat Hook');
+    if(state.board[r][c]===victim){
+      state.board[r][c]=null;
+      state.board[hr+Math.sign(r-hr)][hc+Math.sign(c-hc)]=victim;
+    }
+  } else if (skillId === "SS") {
     h.mana -= 110;
     h.cds.SS = 3;
     state.sunstrikes.push({ r, c, color: state.turn, turns: 2 });
@@ -1648,7 +1751,7 @@ function executeMove(r1, c1, r2, c2) {
     `${attacker.color === "w" ? "⚪" : "⚫"} ${cellName(r1, c1)} → ${cellName(r2, c2)}.`;
 
   if (target) {
-    applyDamage(r2, c2, attacker.atk, "Атака");
+    applyDamage(r2, c2, attackPower(attacker), "Атака");
     if (!state.board[r2][c2]) {
       triggerBoardAnimation({ type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
       state.board[r2][c2] = attacker;
@@ -1675,6 +1778,24 @@ function executeMove(r1, c1, r2, c2) {
 
 function endTurn() {
   settle();selected=null;castSkill=null;
+  const actor=getHero(state.turn);
+  if(actor){
+    const {p,r,c,host}=actor;
+    if(p.rage) p.rage--;
+    if(host && --host.infest===0) emerge(r,c,true);
+    if(p.rot){
+      p.rot--;
+      const cells=[];
+      for(let i=r-1;i<=r+1;i++) for(let j=c-1;j<=c+1;j++){
+        const enemy=state.board[i]?.[j];
+        if(enemy && enemy.color!==p.color){
+          cells.push({r:i,c:j});
+          applyDamage(i,j,60,'Rot');
+        }
+      }
+      if(cells.length) triggerBoardAnimation({type:'skill',skill:'ROT',cells},false);
+    }
+  }
   const nextSS = [];
   for (const ss of state.sunstrikes) {
     if (ss.turns - 1 <= 0) {
@@ -1724,12 +1845,14 @@ function endTurn() {
           p.burn--;
           applyDamage(r, c, 50, "🔥 Горение");
         }
-        if (p.type === "H") {
-          p.turnCount++;
-          if (p.invis > 0) p.invis--;
-          p.mana = Math.min(p.maxMana, p.mana + HERO_BASE[p.heroKey].regen);
-          for (const k in p.cds) {
-            if (p.cds[k] > 0) p.cds[k]--;
+        const hero=state.board[r][c]?.guest || state.board[r][c];
+        if (hero?.type === "H") {
+          hero.turnCount++;
+          if (hero.invis > 0) hero.invis--;
+          if (hero.noMana) hero.noMana--;
+          else hero.mana = Math.min(hero.maxMana, hero.mana + HERO_BASE[hero.heroKey].regen);
+          for (const k in hero.cds) {
+            if (hero.cds[k] > 0) hero.cds[k]--;
           }
         }
       }
@@ -1773,7 +1896,7 @@ function choose(k){
  el('local').classList.toggle('hidden',k==='R');
  el('pickMode').textContent=f.name;
  el('pickMode').style.color=f.color;
- el('card-INV').classList.toggle('hidden',k==='T');
+ for(const key of ['INV','LS','PUDGE']) el('card-'+key).classList.toggle('hidden',k==='T');
  document.querySelector('.hero-grid').style.gridTemplateColumns=k==='T'?'1fr 1fr':'repeat(3,1fr)';
  el('modeName').textContent=f.name;
  el('modeName').style.color=f.color;
@@ -1783,7 +1906,7 @@ function lockLobby(flag){
  document.querySelectorAll('#screen-lobby button,#screen-lobby input').forEach(b=>b.disabled=flag);
 }
 function allowed(key){
- return Object.hasOwn(HERO_BASE,key) && (format!=='T'||key!=='INV') && (format!=='R'||(ban!==null&&key!==ban));
+ return Object.hasOwn(HERO_BASE,key) && (format!=='T'||key==='SF'||key==='WK') && (format!=='R'||(ban!==null&&key!==ban));
 }
 function draft(){
  const waiting=false;
