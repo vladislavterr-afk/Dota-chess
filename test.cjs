@@ -81,6 +81,31 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  assert.equal(player.top.length,2)
  w.send({type:"ADD",ref:player.history[0].id})
  assert.equal((await w.read("PROFILE")).friends.length,1)
+
+ // A private cast must not give the opponent an extra frame or a revision gap.
+ const mage=await client(3),enemy=await client(4)
+ mage.send({type:'CREATE',format:'A'})
+ const room=await mage.read('ROOM')
+ enemy.send({type:'JOIN',code:room.code})
+ await mage.read('ROOM');await enemy.read('ROOM')
+ mage.send({type:'PICK',hero:'AM'})
+ await mage.read('ROOM');await enemy.read('ROOM')
+ enemy.send({type:'PICK',hero:'SF'})
+ await mage.read('ROOM');await enemy.read('ROOM')
+ mage.send({type:'ACTION',revision:0,payload:{type:'INSTANT',skill:'COUNTER'}})
+ const own=(await mage.read('ROOM')).state
+ assert.equal(own.board[7][4].ward,80)
+ assert.equal(own.board[7][4].mana,140)
+ mage.send({type:'ACTION',revision:own.revision,payload:{type:'CAST',skill:'BLINK',r:5,c:4}})
+ const visible=(await enemy.read('ROOM')).state
+ assert.equal(visible.turn,'b')
+ assert.equal(visible.revision,1)
+ assert.equal(visible.board[5][4].mana,160)
+ assert.equal(visible.board[5][4].ward,undefined)
+ assert.equal(visible.board[5][4].counterUsed,undefined)
+ assert.doesNotMatch(JSON.stringify(visible),/COUNTER|Counterspell/)
+ enemy.send({type:'ACTION',revision:1,payload:{type:'MOVE',r1:1,c1:0,r2:2,c2:0}})
+ assert.equal((await enemy.read('ROOM')).state.turn,'w')
 })
 
 function duel(w='LS',b='PUDGE'){
@@ -188,4 +213,88 @@ test('Turbo and ranked bans restrict the new roster',()=>{
    assert.equal(engine('T',{w:key,b:'SF'},'').state,undefined)
    assert.equal(engine('R',{w:'SF',b:key},key).state,undefined)
  }
+})
+
+test('Mana Break requires a lethal adjacent hit and grants permanent growth',()=>{
+ for(const [col,atk,mp] of [[-1,30,40],[1,40,60],[2,40,60],[0,55,80],[3,70,100]]){
+   const {board,cast}=duel('AM','WK')
+   const hero=board[7][4]
+   const row=col<0?1:0, c=col<0?0:col
+   cast('MANA_BREAK',6,4,false)
+   cast('MANA_BREAK',row,c,false)
+   board[6][4]=board[row][c];board[row][c]=null
+   if(col>=0)cast('MANA_BREAK',6,4,false)
+   board[6][4].hp=100
+   cast('MANA_BREAK',6,4)
+   assert.equal(board[6][4],hero)
+   assert.equal(hero.atk,180+atk)
+   assert.equal(hero.maxMana,220+mp)
+   assert.equal(hero.mana,220-75+mp)
+   assert.ok(!hero.cds.MANA_BREAK)
+ }
+})
+test('Blink jumps exactly two cells in eight directions, never onto units or walls',()=>{
+ for(const dr of [-2,0,2])for(const dc of [-2,0,2]){
+   if(!dr&&!dc)continue
+   const {board,cast,g}=duel('AM','SF')
+   const hero=board[7][4]
+   board[7][4]=null;board[3][4]=hero
+   cast('BLINK',4,4,false)
+   cast('BLINK',5,5,false)
+   const r=3+dr,c=4+dc
+   if(board[r][c])cast('BLINK',r,c,false)
+   board[r][c]=null
+   g.state.iceWalls=[{cells:[{r,c}],turns:3}]
+   cast('BLINK',r,c,false)
+   g.state.iceWalls=[]
+   cast('BLINK',r,c)
+   assert.equal(board[r][c],hero)
+   assert.equal(hero.mana,160)
+   assert.equal(hero.cds.BLINK,4)
+   assert.equal(g.state.turn,'b')
+ }
+})
+test('Counterspell reflects to the attacking piece and never costs the turn',()=>{
+ const {board,move,instant,g}=duel('AM','SF')
+ const hero=board[7][4]
+ board[6][3]=board[1][3];board[1][3]=null
+ instant('COUNTER')
+ instant('COUNTER',false)
+ assert.equal(g.state.turn,'w')
+ move(6,0,5,0)
+ move(6,3,7,4)
+ assert.equal(hero.hp,900)
+ assert.equal(board[6][3],null)
+ instant('RECOVER',false)
+})
+test('Counterspell reflects spell damage to its caster or heals half of the last hit',()=>{
+ for(const shield of [true,false]){
+   const {board,move,instant,g,cast}=duel('AM','SF')
+   const hero=board[7][4], sf=board[0][4]
+   board[0][4]=null;board[5][4]=sf;board[6][4]=null
+   instant('RECOVER',false)
+   if(shield)instant('COUNTER')
+   move(6,0,5,0)
+   cast('RAZE',7,4)
+   assert.equal(sf.hp,shield?680:1000)
+   assert.equal(hero.hp,shield?900:580)
+   if(!shield){
+     instant('RECOVER')
+     assert.equal(hero.hp,740)
+     assert.equal(hero.mana,140)
+     assert.equal(g.state.turn,'w')
+     instant('COUNTER',false)
+     instant('RECOVER',false)
+   }
+ }
+})
+test('An unused ward expires and the healing window lasts just one turn',()=>{
+ const {board,move,instant}=duel('AM','SF')
+ board[6][3]=board[1][3];board[1][3]=null
+ instant('COUNTER')
+ move(6,0,5,0);move(1,0,2,0)
+ move(6,1,5,1);move(6,3,7,4)
+ assert.equal(board[7][4].hp,700)
+ move(6,2,5,2);move(1,2,2,2)
+ instant('RECOVER',false)
 })

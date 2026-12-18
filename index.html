@@ -412,6 +412,11 @@ summary{cursor:pointer;color:#dae4f6}
         <div class="name">Pudge</div>
         <div class="sub">900 HP | 215 ATK</div>
       </div>
+      <div class="hero-card" id="card-AM" onclick="pickHero('AM')">
+        <img data-asset="antimage.png" alt="Anti-Mage">
+        <div class="name">Anti-Mage</div>
+        <div class="sub">900 HP | 180 ATK</div>
+      </div>
     </div>
     <p id="pick-status" style="font-size:12px; color:var(--muted); text-align:center; margin-top:10px;"></p>
 <button id="skip" class="btn hidden" onclick="sendBan('')">Пропустить бан</button>
@@ -509,6 +514,7 @@ applyStaticAssets();
 // БАЛАНС И КОНФИГУРАЦИЯ ГЕРОЕВ
 // ==========================================
 const FILES = {
+  AM: "antimage.png",
   PUDGE: "pudge.png",
   LS: "life_stealer.png",
   INV: "invoker.gif",
@@ -529,6 +535,7 @@ const FILES = {
 };
 
 const HERO_BASE = {
+  AM: {name:"Anti-Mage", hp:900, mana:220, regen:25, atk:180, file:FILES.AM},
   PUDGE: {name:"Pudge", hp:900, mana:250, regen:30, atk:215, file:FILES.PUDGE},
   LS: {name:"Lifestealer", hp:660, mana:255, regen:25, atk:350, file:FILES.LS},
   INV: { name: "Invoker", hp: 900, mana: 350, regen: 40, atk: 180, file: FILES.INV },
@@ -544,7 +551,15 @@ const PIECE_STATS = {
   Q: { hp: 400, atk: 500, w: "♕", b: "♛" }
 };
 
+// Permanent attack and mana growth per finishing blow.
+const FARM_BONUS = {P:[30,40], N:[40,60], B:[40,60], R:[55,80], Q:[70,100]};
 const HERO_SKILLS = {
+  AM: [
+    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:75, cd:0, target:true, info:'Добей соседнюю фигуру. Навсегда +30–70 атаки и +40–100 маны.'},
+    {id:'BLINK', name:'Blink', icon:'antimage_blink', mana:60, cd:4, target:true, info:'Прыжок на 2 клетки по прямой или диагонали через препятствия.'},
+    {id:'COUNTER', name:'Counterspell', icon:'antimage_counterspell', mana:80, cd:0, info:'Скрыто отрази первый удар до своего следующего хода. Ход сохраняется.'},
+    {id:'RECOVER', name:'Вернуть HP', icon:'antimage_counterspell', mana:80, cd:0, info:'Вместо щита верни 50% последнего урона. Ход сохраняется.'}
+  ],
   LS: [
     {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:125, cd:4, target:true, info:'Союзник в радиусе 2. Выйди на следующем ходу или потеряешь 220 HP. Фигура погибнет.'},
     {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Ход сохраняется. 2 хода · шаг до 2 клеток, +30% атаки. Без регена маны 3 хода.'}
@@ -1023,7 +1038,8 @@ function renderHud(elId, side, viewer) {
   const h = hObj.p;
   const isHidden = (h.invis > 0 && side !== viewer);
   const hpPct = isHidden ? 100 : Math.max(0, (h.hp / h.maxHp) * 100);
-  const mpPct = isHidden ? 100 : Math.max(0, (h.mana / h.maxMana) * 100);
+  const mp = side!==viewer && h.ward ? h.mana+h.ward : h.mana;
+  const mpPct = isHidden ? 100 : Math.max(0, (mp / h.maxMana) * 100);
 
   el.innerHTML = `
     <div class="hud-side">
@@ -1036,7 +1052,7 @@ function renderHud(elId, side, viewer) {
     <div class="bars">
       <div class="bar-txt"><span>HP</span><span>${isHidden ? "???" : h.hp + "/" + h.maxHp}</span></div>
       <div class="bar-bg"><div class="bar-hp" style="width:${hpPct}%"></div></div>
-      <div class="bar-txt"><span>MP</span><span>${isHidden ? "???" : h.mana + "/" + h.maxMana}</span></div>
+      <div class="bar-txt"><span>MP</span><span>${isHidden ? "???" : mp + "/" + h.maxMana}</span></div>
       <div class="bar-bg"><div class="bar-mp" style="width:${mpPct}%"></div></div>
     </div>
   `;
@@ -1126,13 +1142,17 @@ function renderControls(viewer) {
   } else if (HERO_SKILLS[h.heroKey]) {
     for(const sp of HERO_SKILLS[h.heroKey]){
       const cd=h.cds[sp.id]||0;
-      const blocked=!canAct || h.disarmed>0 || cd || h.mana<sp.mana;
+      const noVictim=canAct && sp.id==='MANA_BREAK' && !getCastTargets(sp.id).length;
+      const blocked=!canAct || noVictim || h.disarmed>0 || !skillReady(h,sp);
+      const label = sp.id==='COUNTER' && h.ward ? 'Щит активен' :
+        sp.id==='RECOVER' && h.lastHit ? 'Вернуть '+Math.floor(h.lastHit/2)+' HP' : sp.name;
+      const cost = sp.mana+' MP'+(sp.cd?' · КД '+sp.cd:'');
       html += `<button class="skill-btn ${castSkill===sp.id?'active-cast':''}"
         onclick="${sp.target?'toggleCast':'castInstant'}('${sp.id}')" ${blocked?'disabled':''}>
         <img src="${assetUrl(sp.icon+'.png')}"><div class="skill-info">
-        <span class="skill-title">${sp.name}</span>
-        <span class="skill-meta">${cd?'КД: '+cd+' х.':sp.mana+' MP · КД '+sp.cd}</span>
-        <span class="skill-meta" style="white-space:normal">${sp.info}</span></div></button>`;
+        <span class="skill-title">${label}</span>
+        <span class="skill-meta">${cd?'КД: '+cd+' х.':cost}</span>
+        <span class="skill-meta" style="white-space:normal">${noVictim ? "Рядом нет фигуры с "+attackPower(h)+" HP или меньше для добивания." : sp.info}</span></div></button>`;
     }
   } else if (h.heroKey === "WK") {
     const cd1 = h.cds.s1, cd2 = h.cds.s2;
@@ -1183,6 +1203,14 @@ function getForgeSpawnCell(hr,hc,color) {
   for (const c of cols) if (!state.board[r][c] && !isWallAt(r,c)) return {r,c};
   return null;
 }
+function skillReady(h,sp){
+  if(h.mana<sp.mana || h.cds[sp.id]>0) return false;
+  if(sp.id==='COUNTER' || sp.id==='RECOVER'){
+    if(h.counterUsed) return false;
+    if(sp.id==='RECOVER' && !(h.lastHit>=2)) return false;
+  }
+  return true;
+}
 function validateAction(act) {
   if (!state || !act || typeof act !== "object" || state.winner) return false;
   const hObj = getHero(state.turn);
@@ -1203,7 +1231,7 @@ function validateAction(act) {
 
   const sp=HERO_SKILLS[h.heroKey]?.find(s=>s.id===act.skill);
   if (sp && (act.type==='CAST'||act.type==='INSTANT')) {
-    if(h.mana<sp.mana || h.cds[sp.id]>0) return false;
+    if(!skillReady(h,sp)) return false;
     return sp.target ? act.type==='CAST' && getCastTargets(sp.id).some(t=>t.r===act.r && t.c===act.c)
                      : act.type==='INSTANT';
   }
@@ -1498,7 +1526,12 @@ function getCastTargets(skillId) {
       const ar = Math.abs(dr), ac = Math.abs(dc);
       const t = state.board[r][c];
 
-      if(skillId==='INFEST'){
+      if(skillId==='BLINK'){
+        if(!t && !isWallAt(r,c) && Math.max(ar,ac)===2 && (!ar || !ac || ar===ac)) targets.push({r,c});
+      } else if(skillId==='MANA_BREAK'){
+        if(t && t.color!==state.turn && FARM_BONUS[t.type] && Math.max(ar,ac)===1 &&
+           t.hp<=attackPower(hObj.p) && !isWallAt(r,c)) targets.push({r,c});
+      } else if(skillId==='INFEST'){
         if(t?.color===state.turn && t.type!=='H' && Math.max(ar,ac)<=2) targets.push({r,c});
       } else if(skillId==='HOOK'){
         if(t && t.color!==state.turn && !t.invis && Math.max(ar,ac)<=3 &&
@@ -1538,12 +1571,23 @@ function emerge(r,c,late=false){
 function paySkill(h,id){
   const sp=HERO_SKILLS[h.heroKey].find(s=>s.id===id);
   h.mana-=sp.mana;
-  h.cds[id]=sp.cd;
+  if(sp.cd) h.cds[id]=sp.cd;
   state.log=sp.name+'!';
 }
-function applyDamage(r, c, dmg, srcName) {
+function applyDamage(r, c, dmg, srcName, source, reflected=false) {
   const t = state.board[r][c];
   if (!t) return;
+  if(t.heroKey==='AM'){
+    if(t.ward && !reflected){
+      delete t.ward;
+      // Ordinary hits return to the attacking piece, spells to their caster.
+      const origin=source || getHero(t.color==='w'?'b':'w');
+      state.log+=' Counterspell отразил удар!';
+      if(origin) applyDamage(origin.r,origin.c,dmg,'Counterspell',null,true);
+      return;
+    }
+    t.lastHit=dmg;
+  }
   t.hp -= dmg;
   state.log += ` ${srcName} (${cellName(r, c)}): -${dmg} HP!`;
 
@@ -1566,7 +1610,22 @@ function executeInstantSkill(skillId) {
   if (!hObj || hObj.p.stunned > 0 || !validateAction({ type: "INSTANT", skill: skillId })) return;
   const { p: h, r: hr, c: hc } = hObj;
 
-  if(skillId==='EXIT'){
+  if(skillId==='COUNTER' || skillId==='RECOVER'){
+    const cost=HERO_SKILLS.AM.find(sp=>sp.id===skillId).mana;
+    h.mana-=cost;
+    h.counterUsed=true;
+    if(skillId==='COUNTER'){
+      h.ward=cost;
+    }else{
+      const heal=Math.min(h.maxHp-h.hp,Math.floor(h.lastHit/2));
+      h.hp+=heal;
+      state.log='Counterspell: +'+heal+' HP.';
+    }
+    delete h.lastHit;
+    selected=null; castSkill=null;
+    syncState(); renderAll();
+    return;
+  } else if(skillId==='EXIT'){
     state.log='Infest.';
     emerge(hr,hc);
   } else if(skillId==='RAGE'){
@@ -1647,7 +1706,15 @@ function executeTargetSkill(skillId, r, c) {
   // Для Sun Strike клетку показываем только при срабатывании в endTurn.
   triggerBoardAnimation(skillId === "SS" ? null : { type: "skill", skill: skillId, cells: [{ r, c }] }, false);
 
-  if(skillId==='INFEST'){
+  if(skillId==='MANA_BREAK'){
+    paySkill(h,skillId);
+    return executeMove(hr,hc,r,c,true);
+  } else if(skillId==='BLINK'){
+    paySkill(h,skillId);
+    state.board[hr][hc]=null;
+    state.board[r][c]=h;
+    state.log+=' '+cellName(hr,hc)+' → '+cellName(r,c);
+  } else if(skillId==='INFEST'){
     paySkill(h,skillId);
     state.board[hr][hc]=null;
     const host=state.board[r][c];
@@ -1728,7 +1795,7 @@ function executeTargetSkill(skillId, r, c) {
   endTurn();
 }
 
-function executeMove(r1, c1, r2, c2) {
+function executeMove(r1, c1, r2, c2, farm=false) {
   if (!validateAction({ type: "MOVE", r1, c1, r2, c2 })) return;
   const attacker = state.board[r1][c1];
   const target = state.board[r2][c2];
@@ -1751,7 +1818,14 @@ function executeMove(r1, c1, r2, c2) {
     `${attacker.color === "w" ? "⚪" : "⚫"} ${cellName(r1, c1)} → ${cellName(r2, c2)}.`;
 
   if (target) {
-    applyDamage(r2, c2, attackPower(attacker), "Атака");
+    applyDamage(r2, c2, attackPower(attacker), "Атака", {r:r1,c:c1});
+    if(farm && target.hp<=0){
+      const [atk,mana]=FARM_BONUS[target.type];
+      attacker.atk+=atk;
+      attacker.maxMana+=mana;
+      attacker.mana+=mana;
+      state.log+=' Mana Break: +'+atk+' атаки, +'+mana+' MP.';
+    }
     if (!state.board[r2][c2]) {
       triggerBoardAnimation({ type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
       state.board[r2][c2] = attacker;
@@ -1781,6 +1855,8 @@ function endTurn() {
   const actor=getHero(state.turn);
   if(actor){
     const {p,r,c,host}=actor;
+    // Healing is only available during the turn following a hit.
+    delete p.lastHit;
     if(p.rage) p.rage--;
     if(host && --host.infest===0) emerge(r,c,true);
     if(p.rot){
@@ -1847,6 +1923,8 @@ function endTurn() {
         }
         const hero=state.board[r][c]?.guest || state.board[r][c];
         if (hero?.type === "H") {
+          delete hero.ward;
+          delete hero.counterUsed;
           hero.turnCount++;
           if (hero.invis > 0) hero.invis--;
           if (hero.noMana) hero.noMana--;
@@ -1896,7 +1974,7 @@ function choose(k){
  el('local').classList.toggle('hidden',k==='R');
  el('pickMode').textContent=f.name;
  el('pickMode').style.color=f.color;
- for(const key of ['INV','LS','PUDGE']) el('card-'+key).classList.toggle('hidden',k==='T');
+ for(const key of ['INV','LS','PUDGE','AM']) el('card-'+key).classList.toggle('hidden',k==='T');
  document.querySelector('.hero-grid').style.gridTemplateColumns=k==='T'?'1fr 1fr':'repeat(3,1fr)';
  el('modeName').textContent=f.name;
  el('modeName').style.color=f.color;

@@ -90,17 +90,26 @@ async function start(db,origin,token){
    }catch{console.error('Result write failed, retrying');setTimeout(()=>save(r),5000)}
    finally{r.saving=false}
  }
- function sync(r){
+ function sync(r,only){
    const view=r.game?.snapshot()
    for(const side of ['w','b']){
+     if(only && only!==side)continue
      const ws=online.get(r[side])
      if(!ws)continue
      const picks=r.game?r.picks:{[side]:r.picks[side]}
      let visible=view
      if(view){
-       const board=view.state.board.map(row=>row.map(p=>p?.color!==side&&p?.invis>0?null:p))
+       const board=view.state.board.map(row=>row.map(p=>{
+         if(!p || p.color===side)return p
+         if(p.invis>0)return null
+         if(p.heroKey!=='AM')return p
+         const {ward,counterUsed,lastHit,...publicHero}=p
+         if(ward)publicHero.mana+=ward
+         return publicHero
+       }))
        const hidden=board.some((row,i)=>row.some((p,j)=>!p&&view.state.board[i][j]))
-       if(hidden)visible={...view,state:{...view.state,board,hidden:true},animation:null}
+       const revision=view.state.revision-(r.privateActions?.[side]||0)
+       visible={...view,state:{...view.state,board,revision,hidden},animation:hidden?null:view.animation}
      }
      send(ws,{type:'ROOM',code:r.code,side,paired:!!r.b,format:r.format,rated:r.rated,ban:r.ban,picks,...visible})
    }
@@ -156,7 +165,7 @@ async function start(db,origin,token){
    const side=r.w===id?'w':'b'
    if(!r.game){
      if(m.type==='LEAVE')return cancel(r)
-     const valid=k=>['SF','WK','INV','LS','PUDGE'].includes(k)
+     const valid=k=>['SF','WK','INV','LS','PUDGE','AM'].includes(k)
      if(r.format==='R'&&r.ban===null){
        if(side==='b'&&m.type==='BAN'&&(m.key===''||valid(m.key)))r.ban=m.key
      }else if(m.type==='PICK'&&valid(m.hero)&&m.hero!==r.ban&&(r.format!=='T'||['SF','WK'].includes(m.hero))){
@@ -169,7 +178,19 @@ async function start(db,origin,token){
        ws.nextFace=Date.now()+3000
        return send(online.get(side==='w'?r.b:r.w),{type:'FACE',id:m.id})
      }
-     if(!r.game.tick())r.game.play(side,m)
+     if(!r.game.tick()){
+       // Each player sees a revision sequence without the opponent's private casts.
+       if(Number.isSafeInteger(m.revision))m.revision+=r.privateActions?.[side]||0
+       const before=r.game.state.revision
+       r.game.play(side,m)
+       if(m.type==='ACTION' && m.payload?.type==='INSTANT' && m.payload.skill==='COUNTER'){
+         if(r.game.state.revision!==before){
+           r.privateActions??={w:0,b:0}
+           r.privateActions[side==='w'?'b':'w']++
+         }
+         return sync(r,side)
+       }
+     }
    }
    sync(r)
  }
