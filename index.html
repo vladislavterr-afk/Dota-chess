@@ -417,6 +417,11 @@ summary{cursor:pointer;color:#dae4f6}
         <div class="name">Anti-Mage</div>
         <div class="sub">900 HP | 180 ATK</div>
       </div>
+      <div class="hero-card" id="card-HW" onclick="pickHero('HW')">
+        <img data-asset="hoodwink.png" alt="Hoodwink">
+        <div class="name">Hoodwink</div>
+        <div class="sub">750 HP | 180 ATK</div>
+      </div>
     </div>
     <p id="pick-status" style="font-size:12px; color:var(--muted); text-align:center; margin-top:10px;"></p>
 <button id="skip" class="btn hidden" onclick="sendBan('')">Пропустить бан</button>
@@ -514,6 +519,7 @@ applyStaticAssets();
 // БАЛАНС И КОНФИГУРАЦИЯ ГЕРОЕВ
 // ==========================================
 const FILES = {
+  HW: "hoodwink.png",
   AM: "antimage.png",
   PUDGE: "pudge.png",
   LS: "life_stealer.png",
@@ -535,6 +541,7 @@ const FILES = {
 };
 
 const HERO_BASE = {
+  HW: {name:"Hoodwink", hp:750, mana:325, regen:30, atk:180, file:FILES.HW},
   AM: {name:"Anti-Mage", hp:900, mana:220, regen:25, atk:180, file:FILES.AM},
   PUDGE: {name:"Pudge", hp:900, mana:250, regen:30, atk:215, file:FILES.PUDGE},
   LS: {name:"Lifestealer", hp:660, mana:255, regen:25, atk:350, file:FILES.LS},
@@ -553,7 +560,14 @@ const PIECE_STATS = {
 
 // Permanent attack and mana growth per finishing blow.
 const FARM_BONUS = {P:[30,40], N:[40,60], B:[40,60], R:[55,80], Q:[70,100]};
+const SHOT_BASE = 180;
+const SHOT_GAIN = 50;
 const HERO_SKILLS = {
+  HW: [
+    {id:'SCURRY', name:'Scurry', icon:'hoodwink_scurry', mana:115, cd:4, info:'Шаг до 2 клеток на 2 хода. Без регена маны 3 хода. Ход сохраняется.'},
+    {id:'AIM', name:'Sharpshooter', icon:'hoodwink_sharpshooter', mana:125, cd:0, info:'Зарядить без потери хода. 180 урона сразу, +50 за ход на месте.'},
+    {id:'SHOOT', target:true, mana:0}
+  ],
   AM: [
     {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:75, cd:0, target:true, info:'Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
     {id:'BLINK', name:'Blink', icon:'antimage_blink', mana:60, cd:4, target:true, info:'Прыжок на 2 клетки по прямой или диагонали через препятствия.'},
@@ -1012,10 +1026,10 @@ function renderAll() {
           hpWrap.appendChild(hpFill);
           cell.appendChild(hpWrap);
 
-          if (p.guest || p.rot || p.rage || p.stunned > 0 || p.coldSnap > 0 || p.disarmed > 0 || p.alacrityTurns > 0 || p.burn > 0) {
+          if (p.guest || p.rot || p.rage || p.scurry || p.shot || p.stunned > 0 || p.coldSnap > 0 || p.disarmed > 0 || p.alacrityTurns > 0 || p.burn > 0) {
             const badge = document.createElement("div");
             badge.className = "status-badge";
-            badge.innerText = (p.guest ? "🩸" : p.rot ? "☣️" : p.rage ? "💢" : "") + (p.stunned > 0 ? "💫" : "") + (p.disarmed > 0 ? "🧊" : "") + (p.alacrityTurns > 0 ? "⚡" : "") + (p.burn > 0 ? "🔥" : "");
+            badge.innerText = (p.guest ? "🩸" : p.rot ? "☣️" : p.rage ? "💢" : p.shot ? "🎯" : p.scurry ? "💨" : "") + (p.stunned > 0 ? "💫" : "") + (p.disarmed > 0 ? "🧊" : "") + (p.alacrityTurns > 0 ? "⚡" : "") + (p.burn > 0 ? "🔥" : "");
             cell.appendChild(badge);
           }
         }
@@ -1046,7 +1060,7 @@ function renderHud(elId, side, viewer) {
       <img src="${assetUrl(HERO_BASE[h.heroKey].file)}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}">
       <div>
         <div style="font-weight:700;">${side === "w" ? "⚪" : "⚫"} ${HERO_BASE[h.heroKey].name} ${h.invis > 0 ? "(👻 " + h.invis + " х.)" : ""}</div>
-        <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : attackPower(h)}${h.rage ? " · Rage ×"+h.rage : ""}${h.rot ? " · Rot ×"+h.rot : ""}${h.noMana ? " · Без регена ×"+h.noMana : ""}</div>
+        <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : attackPower(h)}${h.rage ? " · Rage ×"+h.rage : ""}${h.rot ? " · Rot ×"+h.rot : ""}${h.scurry ? " · Scurry ×"+h.scurry : ""}${h.shot ? " · 🎯 "+h.shot : ""}${h.noMana ? " · Без регена ×"+h.noMana : ""}</div>
       </div>
     </div>
     <div class="bars">
@@ -1141,12 +1155,13 @@ function renderControls(viewer) {
       <span class="skill-meta">Фигура погибнет. Пропуск выхода стоит 220 HP.</span></div></button>`;
   } else if (HERO_SKILLS[h.heroKey]) {
     for(const sp of HERO_SKILLS[h.heroKey]){
+      if(sp.id==='SHOOT')continue;
       const cd=h.cds[sp.id]||0;
       const noVictim=canAct && sp.id==='MANA_BREAK' && !getCastTargets(sp.id).length;
       const blocked=!canAct || noVictim || h.disarmed>0 || !skillReady(h,sp);
-      const label = sp.id==='COUNTER' && h.ward ? 'Щит активен' :
+      const label = sp.id==='AIM' && h.shot ? 'Заряд · '+h.shot : sp.id==='COUNTER' && h.ward ? 'Щит активен' :
         sp.id==='RECOVER' && h.lastHit ? 'Вернуть '+Math.floor(h.lastHit/2)+' HP' : sp.name;
-      const cost = sp.mana+' MP'+(sp.cd?' · КД '+sp.cd:'');
+      const cost = sp.id==='AIM' && h.shot ? 'Мана списана' : sp.mana+' MP'+(sp.cd?' · КД '+sp.cd:'');
       html += `<button class="skill-btn ${castSkill===sp.id?'active-cast':''}"
         onclick="${sp.target?'toggleCast':'castInstant'}('${sp.id}')" ${blocked?'disabled':''}>
         <img src="${assetUrl(sp.icon+'.png')}"><div class="skill-info">
@@ -1176,6 +1191,13 @@ function renderControls(viewer) {
   }
   html += `</div>`;
 
+  if(h.shot){
+    const ready=canAct && !h.disarmed && getCastTargets('SHOOT').length>0;
+    html+=`<button class="btn btn-primary" onclick="toggleCast('SHOOT')" ${ready?'':'disabled'}>
+      Выстрел · ${h.shot} урона</button>
+      <div style="font-size:12px;color:var(--muted)">${!canAct?'':ready?'Цель по прямой или диагонали.':'Нет доступной цели.'}
+      Ходи другими фигурами для зарядки. Движение Белки или урон отменят выстрел, оглушение сбросит бонус.</div>`;
+  }
   if (castSkill === "ICEWALL") {
     html += `<div class="icewall-controls"><button onclick="setIceWallDirection('up')" title="Вверх">↑</button><button onclick="setIceWallDirection('left')" title="Влево">←</button><button onclick="setIceWallDirection('down')" title="Вниз">↓</button><button onclick="setIceWallDirection('right')" title="Вправо">→</button><button class="wall-cast" onclick="castIceWall()">Поставить стену</button></div>`;
   }
@@ -1205,6 +1227,8 @@ function getForgeSpawnCell(hr,hc,color) {
 }
 function skillReady(h,sp){
   if(h.mana<sp.mana || h.cds[sp.id]>0) return false;
+  if(sp.id==='AIM') return !h.shot;
+  if(sp.id==='SHOOT') return !!h.shot;
   if(sp.id==='COUNTER' || sp.id==='RECOVER'){
     if(h.counterUsed) return false;
     if(sp.id==='RECOVER' && !(h.lastHit>=2)) return false;
@@ -1474,7 +1498,7 @@ function getValidMoves(r1, c1) {
         if ((ar === 1 && ac === 2) || (ar === 2 && ac === 1)) moves.push({ r: r2, c: c2 });
       } else if (p.type === "H") {
         const distance=Math.max(ar,ac);
-        if (distance===1 || (distance===2 && p.rage && !target && canStepTwice(r1,c1,r2,c2)))
+        if (distance===1 || (distance===2 && (p.rage || p.scurry) && !target && canStepTwice(r1,c1,r2,c2)))
           moves.push({r:r2,c:c2});
       } else if (["R", "B", "Q"].includes(p.type)) {
         if (p.type === "R" && dr !== 0 && dc !== 0) continue;
@@ -1526,7 +1550,10 @@ function getCastTargets(skillId) {
       const ar = Math.abs(dr), ac = Math.abs(dc);
       const t = state.board[r][c];
 
-      if(skillId==='BLINK'){
+      if(skillId==='SHOOT'){
+        if(t && t.color!==state.turn && !t.invis && (!ar || !ac || ar===ac) &&
+           isClearSkillPath(hr,hc,r,c)) targets.push({r,c});
+      } else if(skillId==='BLINK'){
         if(!t && !isWallAt(r,c) && Math.max(ar,ac)===2 && (!ar || !ac || ar===ac)) targets.push({r,c});
       } else if(skillId==='MANA_BREAK'){
         if(t && t.color!==state.turn && FARM_BONUS[t.type] && Math.max(ar,ac)===1 &&
@@ -1588,6 +1615,10 @@ function applyDamage(r, c, dmg, srcName, source, reflected=false) {
     }
     t.lastHit=dmg;
   }
+  if(t.shot){
+    delete t.shot;
+    state.log+=' Заряд Hoodwink сорван!';
+  }
   t.hp -= dmg;
   state.log += ` ${srcName} (${cellName(r, c)}): -${dmg} HP!`;
 
@@ -1628,9 +1659,16 @@ function executeInstantSkill(skillId) {
   } else if(skillId==='EXIT'){
     state.log='Infest.';
     emerge(hr,hc);
-  } else if(skillId==='RAGE'){
+  } else if(skillId==='AIM'){
     paySkill(h,skillId);
-    h.rage=2;
+    h.shot=SHOT_BASE;
+    selected=null; castSkill=null;
+    syncState(); renderAll();
+    return;
+  } else if(skillId==='RAGE' || skillId==='SCURRY'){
+    paySkill(h,skillId);
+    if(skillId==='RAGE') h.rage=2;
+    else h.scurry=2;
     h.noMana=3;
     selected=null; castSkill=null;
     syncState(); renderAll();
@@ -1707,7 +1745,12 @@ function executeTargetSkill(skillId, r, c) {
   // Для Sun Strike клетку показываем только при срабатывании в endTurn.
   triggerBoardAnimation(skillId === "SS" ? null : { type: "skill", skill: skillId, cells: [{ r, c }] }, false);
 
-  if(skillId==='MANA_BREAK'){
+  if(skillId==='SHOOT'){
+    const damage=h.shot;
+    delete h.shot;
+    state.log='Hoodwink стреляет!';
+    applyDamage(r,c,damage,'Sharpshooter');
+  } else if(skillId==='MANA_BREAK'){
     paySkill(h,skillId);
     return executeMove(hr,hc,r,c,true);
   } else if(skillId==='BLINK'){
@@ -1799,6 +1842,7 @@ function executeTargetSkill(skillId, r, c) {
 function executeMove(r1, c1, r2, c2, farm=false) {
   if (!validateAction({ type: "MOVE", r1, c1, r2, c2 })) return;
   const attacker = state.board[r1][c1];
+  delete attacker.shot;
   const target = state.board[r2][c2];
   if (isWallAt(r2,c2)) {
     attacker.disarmed = 2;
@@ -1861,6 +1905,7 @@ function endTurn() {
     // Healing is only available during the turn following a hit.
     delete p.lastHit;
     if(p.rage) p.rage--;
+    if(p.scurry) p.scurry--;
     if(host && --host.infest===0) emerge(r,c,true);
     if(p.rot){
       p.rot--;
@@ -1910,6 +1955,8 @@ function endTurn() {
       const p = state.board[r][c];
       if (!p) continue;
       if (p.color === state.turn) {
+        // Do not earn a charge tick for a turn spent stunned.
+        if(p.shot) p.shot=p.stunned>0 ? SHOT_BASE : p.shot+SHOT_GAIN;
         if (p.stunned > 0) p.stunned--;
         if (p.coldSnap > 0) p.coldSnap--;
         if (p.disarmed > 0) p.disarmed--;
@@ -1977,7 +2024,7 @@ function choose(k){
  el('local').classList.toggle('hidden',k==='R');
  el('pickMode').textContent=f.name;
  el('pickMode').style.color=f.color;
- for(const key of ['INV','LS','PUDGE','AM']) el('card-'+key).classList.toggle('hidden',k==='T');
+ for(const key of ['INV','LS','PUDGE','AM','HW']) el('card-'+key).classList.toggle('hidden',k==='T');
  document.querySelector('.hero-grid').style.gridTemplateColumns=k==='T'?'1fr 1fr':'repeat(3,1fr)';
  el('modeName').textContent=f.name;
  el('modeName').style.color=f.color;

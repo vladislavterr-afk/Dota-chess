@@ -165,7 +165,7 @@ async function start(db,origin,token){
    const side=r.w===id?'w':'b'
    if(!r.game){
      if(m.type==='LEAVE')return cancel(r)
-     const valid=k=>['SF','WK','INV','LS','PUDGE','AM'].includes(k)
+     const valid=k=>['SF','WK','INV','LS','PUDGE','AM','HW'].includes(k)
      if(r.format==='R'&&r.ban===null){
        if(side==='b'&&m.type==='BAN'&&(m.key===''||valid(m.key)))r.ban=m.key
      }else if(m.type==='PICK'&&valid(m.hero)&&m.hero!==r.ban&&(r.format!=='T'||['SF','WK'].includes(m.hero))){

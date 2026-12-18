@@ -90,7 +90,7 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  await mage.read('ROOM');await enemy.read('ROOM')
  mage.send({type:'PICK',hero:'AM'})
  await mage.read('ROOM');await enemy.read('ROOM')
- enemy.send({type:'PICK',hero:'SF'})
+ enemy.send({type:'PICK',hero:'HW'})
  await mage.read('ROOM');await enemy.read('ROOM')
  mage.send({type:'ACTION',revision:0,payload:{type:'INSTANT',skill:'COUNTER'}})
  const own=(await mage.read('ROOM')).state
@@ -104,8 +104,17 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  assert.equal(visible.board[5][4].ward,undefined)
  assert.equal(visible.board[5][4].counterUsed,undefined)
  assert.doesNotMatch(JSON.stringify(visible),/COUNTER|Counterspell/)
- enemy.send({type:'ACTION',revision:1,payload:{type:'MOVE',r1:1,c1:0,r2:2,c2:0}})
+ enemy.send({type:'ACTION',revision:1,payload:{type:'INSTANT',skill:'AIM'}})
+ const aim=(await enemy.read('ROOM')).state
+ assert.equal(aim.turn,'b')
+ assert.equal(aim.board[0][4].shot,180)
+ assert.equal(aim.board[0][4].mana,200)
+ enemy.send({type:'ACTION',revision:aim.revision,payload:{type:'MOVE',r1:1,c1:0,r2:2,c2:0}})
  assert.equal((await enemy.read('ROOM')).state.turn,'w')
+ await mage.read('ROOM');await mage.read('ROOM')
+ const next=(await mage.read('ROOM')).state
+ mage.send({type:'ACTION',revision:next.revision,payload:{type:'MOVE',r1:6,c1:0,r2:5,c2:0}})
+ assert.equal((await enemy.read('ROOM')).state.board[0][4].shot,230)
 })
 
 function duel(w='LS',b='PUDGE'){
@@ -209,7 +218,7 @@ test('Infest penalty can end the match and cannot be skipped by clock timeout',(
  assert.equal(board[6][4],null)
 })
 test('Turbo and ranked bans restrict the new roster',()=>{
- for(const key of ['LS','PUDGE']){
+ for(const key of ['LS','PUDGE','AM','HW']){
    assert.equal(engine('T',{w:key,b:'SF'},'').state,undefined)
    assert.equal(engine('R',{w:'SF',b:key},key).state,undefined)
  }
@@ -323,4 +332,110 @@ test('Mana Break caps both mana pools at 500 without limiting attack growth',()=
    assert.equal(hero.maxMana,500)
    assert.equal(hero.atk,250)
  }
+})
+
+test('Scurry extends movement only for two turns and skips three mana ticks',()=>{
+ const {board,move,instant}=duel('HW','AM')
+ const hero=board[7][4]
+ assert.deepEqual([hero.hp,hero.mana,hero.atk],[750,325,180])
+ instant('SCURRY')
+ instant('SCURRY',false)
+ assert.equal(hero.mana,210)
+ move(7,4,5,4,false)
+ board[6][4]=null
+ move(7,4,5,4)
+ move(1,0,2,0)
+ assert.equal(hero.scurry,1)
+ assert.equal(hero.mana,210)
+ board[3][4]=board[1][4];board[1][4]=null
+ move(5,4,3,4,false)
+ move(5,4,3,5)
+ for(let i=1;i<=3;i++){
+   move(1,i,2,i)
+   assert.equal(hero.scurry,0)
+   assert.equal(hero.mana,i===3?240:210)
+   move(3,5,5,5,false)
+   if(i<3)move(6,i,5,i)
+ }
+ assert.equal(hero.cds.SCURRY,0)
+})
+test('Sharpshooter is paid once, has an immediate shot and gains 50 per own turn',()=>{
+ for(const wait of [0,2]){
+   const {board,move,cast,instant,g}=duel('HW','PUDGE')
+   const hero=board[7][4], enemy=board[0][4]
+   board[6][4]=board[1][4]=null
+   cast('SHOOT',0,4,false)
+   instant('AIM')
+   assert.equal(hero.mana,200)
+   instant('AIM',false)
+   for(let i=0;i<wait;i++){
+     move(6,i,5,i)
+     move(1,i,2,i)
+   }
+   assert.equal(hero.shot,180+wait*50)
+   cast('SHOOT',0,4)
+   assert.equal(enemy.hp,900-180-wait*50)
+   assert.equal(hero.mana,200+wait*30)
+   assert.equal(hero.shot,undefined)
+   assert.equal(g.state.turn,'b')
+ }
+})
+test('Sharpshooter respects lines, blockers and walls',()=>{
+ for(const [r,c] of [[4,0],[4,7],[0,0],[7,7],[1,7],[7,1],[0,4],[5,4]]){
+   const {board,cast,instant,g}=duel('HW','AM')
+   const h=board[7][4], enemy=board[0][4]
+   board.forEach(row=>row.fill(null))
+   board[4][4]=h;board[r][c]=enemy
+   instant('AIM')
+   cast('SHOOT',4,4,false)
+   board[2][3]={type:'P',color:'b',hp:100}
+   cast('SHOOT',2,3,false)
+   board[2][3]=null
+   const adjacent=Math.max(Math.abs(4-r),Math.abs(4-c))===1
+   if(!adjacent){
+     const i=4+Math.sign(r-4),j=4+Math.sign(c-4)
+     g.state.iceWalls=[{cells:[{r:i,c:j}],turns:3}]
+     cast('SHOOT',r,c,false)
+     g.state.iceWalls=[]
+     board[i][j]={type:'P',color:'w'}
+     cast('SHOOT',r,c,false)
+     board[i][j]=null
+   }
+   cast('SHOOT',r,c)
+   assert.equal(enemy.hp,720)
+ }
+})
+test('Moving, attacking or taking damage interrupts aim',()=>{
+ for(const action of ['move','attack','hit']){
+   const {board,instant,move,cast}=duel('HW','SF')
+   const h=board[7][4]
+   instant('AIM')
+   board[6][4]=null
+   if(action==='move')move(7,4,6,4)
+   if(action==='attack'){
+     board[6][4]=board[0][3];board[0][3]=null
+     move(7,4,6,4)
+   }
+   if(action==='hit'){
+     board[5][4]=board[0][4];board[0][4]=null
+     move(6,0,5,0)
+     cast('RAZE',7,4)
+   }
+   assert.equal(h.shot,undefined)
+ }
+})
+test('Cold Snap resets the charge and a stunned turn grants no extra damage',()=>{
+ const {board,instant,move,cast}=duel('HW','INV')
+ const hero=board[7][4]
+ board[0][4].invoked=['CS']
+ board[6][4]=board[1][4]=null
+ instant('AIM')
+ move(6,0,5,0);move(1,0,2,0)
+ assert.equal(hero.shot,230)
+ move(6,1,5,1);cast('CS',7,4)
+ assert.equal(hero.shot,180)
+ cast('SHOOT',0,4,false)
+ move(6,2,5,2);move(1,1,2,1)
+ cast('SHOOT',0,4)
+ assert.equal(board[0][4].hp,720)
 })
