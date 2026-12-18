@@ -298,3 +298,29 @@ test('An unused ward expires and the healing window lasts just one turn',()=>{
  move(6,2,5,2);move(1,2,2,2)
  instant('RECOVER',false)
 })
+
+test('Mana Break grants mana but no attack for a summoned Forge Spirit',()=>{
+ const {board,move,instant,cast}=duel('AM','INV')
+ const hero=board[7][4]
+ board[5][4]=board[0][4];board[0][4]=null
+ board[5][4].invoked=['FORGE']
+ board[6][4]=null;move(6,0,5,0)
+ instant('FORGE')
+ cast('MANA_BREAK',6,4)
+ assert.equal(hero.atk,180)
+ assert.equal(hero.mana,185)
+ assert.equal(hero.maxMana,260)
+})
+test('Mana Break caps both mana pools at 500 without limiting attack growth',()=>{
+ for(const mp of [490,500]){
+   const {board,cast}=duel('AM','SF')
+   const hero=board[7][4]
+   hero.maxMana=hero.mana=mp
+   board[6][4]=board[0][3];board[0][3]=null
+   board[6][4].hp=100
+   cast('MANA_BREAK',6,4)
+   assert.equal(hero.mana,500)
+   assert.equal(hero.maxMana,500)
+   assert.equal(hero.atk,250)
+ }
+})

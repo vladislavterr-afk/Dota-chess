@@ -555,7 +555,7 @@ const PIECE_STATS = {
 const FARM_BONUS = {P:[30,40], N:[40,60], B:[40,60], R:[55,80], Q:[70,100]};
 const HERO_SKILLS = {
   AM: [
-    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:75, cd:0, target:true, info:'Добей соседнюю фигуру. Навсегда +30–70 атаки и +40–100 маны.'},
+    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:75, cd:0, target:true, info:'Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
     {id:'BLINK', name:'Blink', icon:'antimage_blink', mana:60, cd:4, target:true, info:'Прыжок на 2 клетки по прямой или диагонали через препятствия.'},
     {id:'COUNTER', name:'Counterspell', icon:'antimage_counterspell', mana:80, cd:0, info:'Скрыто отрази первый удар до своего следующего хода. Ход сохраняется.'},
     {id:'RECOVER', name:'Вернуть HP', icon:'antimage_counterspell', mana:80, cd:0, info:'Вместо щита верни 50% последнего урона. Ход сохраняется.'}
@@ -1652,6 +1652,7 @@ function executeInstantSkill(skillId) {
     h.mana -= 125;
     h.cds.FORGE = 4;
     const spirit = createPiece(state.turn,"P");
+    spirit.isForgeSpirit = true;
     spirit.atk = 250;
     state.board[spawn.r][spawn.c] = spirit;
     triggerBoardAnimation({type:"skill",skill:"INVOKE",cells:[spawn]},false);
@@ -1820,11 +1821,13 @@ function executeMove(r1, c1, r2, c2, farm=false) {
   if (target) {
     applyDamage(r2, c2, attackPower(attacker), "Атака", {r:r1,c:c1});
     if(farm && target.hp<=0){
-      const [atk,mana]=FARM_BONUS[target.type];
+      const [baseAtk,mana]=FARM_BONUS[target.type];
+      const atk=target.isForgeSpirit ? 0 : baseAtk;
+      const gained=Math.min(mana,500-attacker.mana);
       attacker.atk+=atk;
-      attacker.maxMana+=mana;
-      attacker.mana+=mana;
-      state.log+=' Mana Break: +'+atk+' атаки, +'+mana+' MP.';
+      attacker.maxMana=Math.min(500,attacker.maxMana+mana);
+      attacker.mana+=gained;
+      state.log+=' Mana Break: '+(atk?'+'+atk+' атаки, ':'')+'+'+gained+' MP.';
     }
     if (!state.board[r2][c2]) {
       triggerBoardAnimation({ type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
