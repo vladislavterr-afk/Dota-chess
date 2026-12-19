@@ -107,8 +107,10 @@ async function start(db,origin,token){
    const frames={}
    for(const side of ['w','b']){
      const owner=online.get(r[side])?.user?.id
-     if(owner)frames[side]=(await db.query("SELECT item FROM inventory WHERE owner=$1 AND item IN('skin_sf_1','skin_sf_2')",[owner])).rows[0]?.item==='skin_sf_1'?'gold':
-       (await db.query("SELECT item FROM inventory WHERE owner=$1 AND item IN('skin_sf_1','skin_sf_2')",[owner])).rows[0]?.item==='skin_sf_2'?'red':null
+     if(owner){
+       const item=(await db.query("SELECT item FROM inventory WHERE owner=$1 AND item IN('skin_sf_1','skin_sf_2') ORDER BY item LIMIT 1",[owner])).rows[0]?.item
+       frames[side]=item==='skin_sf_1'?'gold':item==='skin_sf_2'?'red':null
+     }
    }
    for(const side of ['w','b']){
      if(only && only!==side)continue
