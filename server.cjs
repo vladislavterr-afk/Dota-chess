@@ -11,7 +11,9 @@ const queryText=`CREATE TABLE IF NOT EXISTS players(
  winner text NOT NULL, mode text NOT NULL,rated boolean NOT NULL, played timestamptz DEFAULT now());
  CREATE TABLE IF NOT EXISTS contacts(owner text REFERENCES players,friend text REFERENCES players,PRIMARY KEY(owner,friend));
  CREATE INDEX IF NOT EXISTS whites ON games(w,played DESC);
- CREATE INDEX IF NOT EXISTS blacks ON games(b,played DESC);`
+ CREATE INDEX IF NOT EXISTS blacks ON games(b,played DESC);
+ CREATE TABLE IF NOT EXISTS promo_codes(code_hash text PRIMARY KEY,item text NOT NULL,uses_left int NOT NULL CHECK(uses_left>=0));
+ CREATE TABLE IF NOT EXISTS inventory(owner text REFERENCES players(id),item text NOT NULL,acquired timestamptz DEFAULT now(),PRIMARY KEY(owner,item));`
 function identify(m,token){
  if(!m.init||!token){
    if(typeof m.key!=='string'||!/^([a-f0-9]{64})$/.test(m.key))throw Error()
@@ -33,16 +35,23 @@ function identify(m,token){
 }
 async function start(db,origin,token){
  for(const q of queryText.split(';'))if(q.trim())await db.query(q)
+ const promoCodes=[
+ ['5829ac0179566f9cc7ac969c7c0687f304cfb239ea52e1f95003d0fc6665ba05','pin_pososisticker'],
+ ['db8ff71ee4f63c41c6cd9a0e2491ae86f0fadb6b9fffb575730a3cdfd890ad40','pin_pososisticker'],
+ ['b236612c375a3b9c6bd1ddd6bbf88cedd2ea23c2546fd53f107d26379aa0e649','pin_stickeranime'],
+ ['3e7a621a6c8f9d1c9d5118d83ca33cb1459c8df03bc4ab5e1573ba50a5434515','pin_stickeranime']
+ ]
+ for(const [hash,item] of promoCodes)await db.query('INSERT INTO promo_codes(code_hash,item,uses_left) VALUES($1,$2,1) ON CONFLICT(code_hash) DO NOTHING',[hash,item])
  const server=createServer((req,res)=>{
    res.setHeader('Referrer-Policy','no-referrer')
    if(req.url==='/health')return db.query('SELECT 1').then(()=>res.end('ok')).catch(()=>{res.writeHead(503);res.end()})
    let path
    try{path=decodeURIComponent(req.url.split('?')[0])}catch{}
    if(path==='/'||path==='/index.html')path='/index.html'
-   else if(!/^\/(assets\/)?[\w ()-]+\.(png|gif)$/.test(path)){res.writeHead(404);return res.end()}
+   else if(!/^\/(assets\/)?[\w ()-]+\.(png|gif|webm)$/.test(path)){res.writeHead(404);return res.end()}
    fs.readFile('.'+path,(err,data)=>{
      if(err){res.writeHead(404);return res.end()}
-     res.setHeader('Content-Type',path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.gif')?'image/gif':'image/png')
+     res.setHeader('Content-Type',path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.gif')?'image/gif':path.endsWith('.webm')?'video/webm':'image/png')
      res.end(data)
    })
  })
@@ -63,8 +72,9 @@ async function start(db,origin,token){
      JOIN players p ON p.id=CASE WHEN w=$1 THEN b ELSE w END
      WHERE w=$1 OR b=$1 ORDER BY played DESC LIMIT 15`,[id])).rows
    const top=(await db.query("SELECT name,mmr FROM players WHERE id LIKE 'tg%' AND EXISTS(SELECT 1 FROM games WHERE rated AND (w=players.id OR b=players.id)) ORDER BY mmr DESC LIMIT 10")).rows
+   const inventory=(await db.query('SELECT item FROM inventory WHERE owner=$1 ORDER BY item',[id])).rows.map(x=>x.item)
    const friends=(await db.query('SELECT p.name,md5(owner || friend) AS ref FROM contacts JOIN players p ON p.id=friend WHERE owner=$1 ORDER BY p.name',[id])).rows
-   send(ws,{type:'PROFILE',player,verified,history,top,friends})
+   send(ws,{type:'PROFILE',player,verified,history,top,friends,inventory})
  }
  function detach(r){
    rooms.delete(r.code)
@@ -102,9 +112,13 @@ async function start(db,origin,token){
        const board=view.state.board.map(row=>row.map(p=>{
          if(!p || p.color===side)return p
          if(p.invis>0)return null
+         if(p.heroKey==='HW'){
+           const {shot,...publicHero}=p
+           return publicHero
+         }
          if(p.heroKey!=='AM')return p
          const {ward,counterUsed,lastHit,...publicHero}=p
-         if(ward)publicHero.mana+=ward
+         delete publicHero.mana
          return publicHero
        }))
        const hidden=board.some((row,i)=>row.some((p,j)=>!p&&view.state.board[i][j]))
@@ -125,6 +139,24 @@ async function start(db,origin,token){
  }
  async function handle(ws,m){
    const {id,verified}=ws.user
+   if(m.type==='REDEEM'){
+     const code=typeof m.code==='string'?m.code.trim().toUpperCase():''
+     if(!/^[A-F0-9]{12}$/.test(code))return send(ws,{type:'REDEEM',ok:false,text:'Проверь формат кода.'})
+     const hash=createHash('sha256').update(code).digest('hex')
+     const result=await db.query(`WITH used AS (
+       UPDATE promo_codes SET uses_left=uses_left-1
+       WHERE code_hash=$1 AND uses_left>0
+       AND NOT EXISTS(SELECT 1 FROM inventory WHERE owner=$2 AND item=(SELECT item FROM promo_codes WHERE code_hash=$1))
+       RETURNING item)
+       INSERT INTO inventory(owner,item) SELECT $2,item FROM used
+       ON CONFLICT(owner,item) DO NOTHING RETURNING item`,[hash,id])
+     if(!result.rows.length){
+       const already=await db.query('SELECT 1 FROM inventory WHERE owner=$1 AND item=(SELECT item FROM promo_codes WHERE code_hash=$2)',[id,hash])
+       return send(ws,{type:'REDEEM',ok:false,text:already.rows.length?'Этот пин уже в инвентаре.':'Код недействителен или уже использован.'})
+     }
+     await profile(ws)
+     return send(ws,{type:'REDEEM',ok:true,item:result.rows[0].item,text:'Анимированный пин добавлен в инвентарь!'})
+   }
    const r=active.get(id)
    if(['ADD','REMOVE','INVITE'].includes(m.type)){
      if(Date.now()<ws.contactLimit)return
@@ -174,9 +206,13 @@ async function start(db,origin,token){
      }
    }else{
      if(m.type==='FACE'){
-       if(!Number.isInteger(m.id)||m.id<0||m.id>8||Date.now()<ws.nextFace)return
+       if(!Number.isInteger(m.id)||m.id<0||m.id>10||Date.now()<ws.nextFace)return
        ws.nextFace=Date.now()+3000
-       return send(online.get(side==='w'?r.b:r.w),{type:'FACE',id:m.id})
+       const recipient=online.get(side==='w'?r.b:r.w)
+       if(m.id<9)return send(recipient,{type:'FACE',id:m.id})
+       const item=m.id===9?'pin_pososisticker':'pin_stickeranime'
+       if(!(await db.query('SELECT 1 FROM inventory WHERE owner=$1 AND item=$2',[id,item])).rows.length)return
+       if(recipient)send(recipient,{type:'FACE',id:m.id,item})
      }
      if(!r.game.tick()){
        // Each player sees a revision sequence without the opponent's private casts.
