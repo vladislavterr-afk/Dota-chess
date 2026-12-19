@@ -340,6 +340,13 @@ summary{cursor:pointer;color:#dae4f6}
 #networks summary { color:#ffd183;font-size:16px;font-weight:800 }
 #networks[open] summary { display:block;padding:4px 0 8px; }
 #bubble video { width:84px;height:84px;object-fit:contain;display:block; }
+.dev-gold { border:2px solid #ffd15e!important;box-shadow:0 0 6px #ffd15e,0 0 14px #d68a24!important }
+.dev-red { border:2px solid #ff5964!important;box-shadow:0 0 6px #ff5964,0 0 14px #af1738!important }
+.skin-stars { position:absolute;inset:3px;color:#ffd15e;font-size:clamp(7px,2vw,11px);display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none;z-index:4;text-shadow:0 0 3px #000 }
+.skin-stars.red { color:#ff5964 }
+.dev-pin { border-radius:10px;padding:2px;position:relative }
+.dev-pin::after { content:'✦';position:absolute;right:-7px;top:-8px;color:#ffd15e;text-shadow:0 0 5px currentColor;font-size:17px }
+.dev-pin.dev-red::after { color:#ff5964 }
 #networks a span { color:#8ed5ff; font-size:12px }
 #tryHero {color:#72ebc6;background:#123530;border-color:#32766a}
 #lab {display:grid; gap:6px}
@@ -1167,6 +1174,10 @@ function renderAll() {
               img.classList.add("piece-hit-anim");
             }
             cell.appendChild(img);
+            if(p.heroKey==='SF'){
+              const frame=p.skinFrame || (p.color===viewer?(inventory.includes('skin_sf_1')?'gold':inventory.includes('skin_sf_2')?'red':null):null);
+              if(frame){img.classList.add('dev-'+frame);const stars=document.createElement('span');stars.className='skin-stars '+frame;stars.textContent='✦ ✦ ✦';cell.appendChild(stars)}
+            }
           } else {
             const span = document.createElement("span");
             span.className = `piece-emoji piece-${p.color}`;
@@ -2365,10 +2376,11 @@ const pinVideos={pin_pososisticker:'assets/pin_pososisticker.webm',pin_stickeran
 function renderInventory(){
  const box=el('inventoryItems');if(!box)return;
  box.replaceChildren();
- for(const item of inventory.filter(x=>pinVideos[x])){
-   const video=document.createElement('video');video.src=pinVideos[item];video.autoplay=true;video.loop=true;video.muted=true;video.playsInline=true;
-   video.style.cssText='width:64px;height:64px;object-fit:contain;border-radius:8px;background:#111';
-   const label=document.createElement('span');label.textContent=item==='pin_pososisticker'?'Пососный стикер':'Стикер аниме';
+ for(const item of inventory.filter(x=>pinVideos[x]||x.startsWith('skin_sf_'))){
+   const isSkin=item.startsWith('skin_sf_'), frame=(item==='pin_pososisticker'||item==='skin_sf_1')?'gold':'red';
+   const video=document.createElement('video');video.src=isSkin?'assets/sf_icon.gif':pinVideos[item];video.poster=video.src;video.autoplay=true;video.loop=true;video.muted=true;video.playsInline=true;
+   video.className='dev-'+frame;video.style.cssText='width:64px;height:64px;object-fit:contain;border-radius:8px;background:#111';
+   const label=document.createElement('span');label.textContent='✦ '+(isSkin?'Shadow Fiend · уникальный скин':'Анимированный пин')+' ✦';
    const row=document.createElement('div');row.className='row';row.style.cssText='display:flex;align-items:center;gap:8px';row.append(video,label);box.append(row);
  }
  if(!box.childNodes.length)box.textContent='Пока пусто. Введи персональный код на пин.';
@@ -2416,7 +2428,7 @@ reactions.forEach(([icon,label],id)=>{
 for(const [id,item,label] of [[9,'pin_pososisticker','Пин 1'],[10,'pin_stickeranime','Пин 2']]){
  if(!inventory.includes(item))continue;
  const button=document.createElement('button');
- const video=document.createElement('video');video.src=pinVideos[item];video.autoplay=true;video.loop=true;video.muted=true;video.playsInline=true;video.style.cssText='width:42px;height:42px;object-fit:contain';
+ const video=document.createElement('video');video.src=pinVideos[item];video.autoplay=true;video.loop=true;video.muted=true;video.playsInline=true;video.className='dev-pin '+((item==='pin_pososisticker')?'dev-gold':'dev-red');video.style.cssText='width:42px;height:42px;object-fit:contain';
  button.append(video,document.createTextNode(label));button.onclick=()=>react(mySide,id);el('faceList').appendChild(button);
 }
 function durationOK(s){return Number.isInteger(s)&&s>=1&&s<=3600}

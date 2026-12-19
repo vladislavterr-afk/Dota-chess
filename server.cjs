@@ -39,7 +39,9 @@ async function start(db,origin,token){
  ['5829ac0179566f9cc7ac969c7c0687f304cfb239ea52e1f95003d0fc6665ba05','pin_pososisticker'],
  ['db8ff71ee4f63c41c6cd9a0e2491ae86f0fadb6b9fffb575730a3cdfd890ad40','pin_pososisticker'],
  ['b236612c375a3b9c6bd1ddd6bbf88cedd2ea23c2546fd53f107d26379aa0e649','pin_stickeranime'],
- ['3e7a621a6c8f9d1c9d5118d83ca33cb1459c8df03bc4ab5e1573ba50a5434515','pin_stickeranime']
+ ['3e7a621a6c8f9d1c9d5118d83ca33cb1459c8df03bc4ab5e1573ba50a5434515','pin_stickeranime'],
+ ['22575cb1200b1c9e5381376ee4a3e8d39d6c4491bc73c754e0fd8115370fcd37','skin_sf_1'],
+ ['f2d2764ed344954b4437bb4d589b78be82527f2eb3957d576c82196e1b67035b','skin_sf_2']
  ]
  for(const [hash,item] of promoCodes)await db.query('INSERT INTO promo_codes(code_hash,item,uses_left) VALUES($1,$2,1) ON CONFLICT(code_hash) DO NOTHING',[hash,item])
  const server=createServer((req,res)=>{
@@ -100,8 +102,14 @@ async function start(db,origin,token){
    }catch{console.error('Result write failed, retrying');setTimeout(()=>save(r),5000)}
    finally{r.saving=false}
  }
- function sync(r,only){
+ async function sync(r,only){
    const view=r.game?.snapshot()
+   const frames={}
+   for(const side of ['w','b']){
+     const owner=online.get(r[side])?.user?.id
+     if(owner)frames[side]=(await db.query("SELECT item FROM inventory WHERE owner=$1 AND item IN('skin_sf_1','skin_sf_2')",[owner])).rows[0]?.item==='skin_sf_1'?'gold':
+       (await db.query("SELECT item FROM inventory WHERE owner=$1 AND item IN('skin_sf_1','skin_sf_2')",[owner])).rows[0]?.item==='skin_sf_2'?'red':null
+   }
    for(const side of ['w','b']){
      if(only && only!==side)continue
      const ws=online.get(r[side])
@@ -112,6 +120,7 @@ async function start(db,origin,token){
        const board=view.state.board.map(row=>row.map(p=>{
          if(!p || p.color===side)return p
          if(p.invis>0)return null
+         if(p.type==='H'&&p.heroKey==='SF'&&frames[p.color])return {...p,skinFrame:frames[p.color]}
          if(p.heroKey==='HW'){
            const {shot,...publicHero}=p
            return publicHero
@@ -155,7 +164,7 @@ async function start(db,origin,token){
        return send(ws,{type:'REDEEM',ok:false,text:already.rows.length?'Этот пин уже в инвентаре.':'Код недействителен или уже использован.'})
      }
      await profile(ws)
-     return send(ws,{type:'REDEEM',ok:true,item:result.rows[0].item,text:'Анимированный пин добавлен в инвентарь!'})
+     return send(ws,{type:'REDEEM',ok:true,item:result.rows[0].item,text:result.rows[0].item.startsWith('skin_')?'Скин Shadow Fiend добавлен в инвентарь!':'Пин добавлен в инвентарь!'})
    }
    const r=active.get(id)
    if(['ADD','REMOVE','INVITE'].includes(m.type)){
@@ -256,7 +265,7 @@ async function start(db,origin,token){
          online.get(u.id)?.close(4001)
          online.set(u.id,ws)
          await profile(ws)
-         if(active.has(u.id))sync(active.get(u.id))
+       if(active.has(u.id))sync(active.get(u.id))
          return
        }
        if(online.get(ws.user.id)===ws)await handle(ws,m)
