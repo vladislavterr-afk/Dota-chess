@@ -1307,12 +1307,13 @@ function renderControls(viewer) {
       const cd = h.cds[sKey] || 0;
       const disabled = !canAct || h.mana < sp.mana || cd > 0 || (sKey === "FORGE" && !getForgeSpawnCell(hObj.r,hObj.c,viewer));
       const activeCls = castSkill === sKey ? "active-cast" : "";
+      const meta = cd > 0 ? "КД: " + cd + " х." : sp.mana + " MP" + (sKey === "ALACRITY" ? " · ход сохраняется" : "");
       html += `
         <button class="skill-btn ${activeCls}" onclick="toggleCast('${sKey}')" ${disabled ? "disabled" : ""}>
           <img src="${assetUrl(sp.file)}">
           <div class="skill-info">
             <span class="skill-title">${sp.name}</span>
-            <span class="skill-meta">${cd > 0 ? "КД: " + cd + " х." : sp.mana + " MP"}</span>
+            <span class="skill-meta">${meta}</span>
           </div>
         </button>
       `;
@@ -2017,6 +2018,9 @@ function executeTargetSkill(skillId, r, c) {
     ally.alacrityBonus = (ally.alacrityBonus || 0) + bonus;
     ally.alacrityTurns = 3;
     state.log = `⚡ Alacrity: ${cellName(r,c)} получает +25% атаки на 2 хода!`;
+    selected=null;castSkill=null;
+    syncState();renderAll();
+    return;
   } else if (skillId === "RAZE") {
     h.mana -= 75;
     h.cds.s1 = 2;
