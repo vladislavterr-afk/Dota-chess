@@ -327,6 +327,7 @@ summary{cursor:pointer;color:#dae4f6}
 #offerRow{padding-top:5px}
 #faceList{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding-top:5px}
 #faceList button{font-size:12px;padding:4px}
+#faceList .pin-option{display:flex;align-items:center;justify-content:center;gap:4px}
 #faceList b{display:block;font-size:23px}
 #bubble{position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);white-space:nowrap;pointer-events:none;z-index:20;background:#101823f5;border:1px solid #607493;border-radius:18px;padding:8px 14px;font-size:15px;box-shadow:0 6px 16px #0006}
 #breakDialog{margin:auto;padding:18px;width:min(330px,94vw)}
@@ -637,10 +638,10 @@ const HERO_SKILLS = {
     {id:'SHOOT', target:true, mana:0}
   ],
   AM: [
-    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:75, cd:0, target:true, info:'Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
+    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:75, cd:3, target:true, info:'Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
     {id:'BLINK', name:'Blink', icon:'antimage_blink', mana:60, cd:4, target:true, info:'Прыжок на 2 клетки по прямой или диагонали через препятствия.'},
-    {id:'COUNTER', name:'Counterspell', icon:'antimage_counterspell', mana:80, cd:0, info:'Скрыто отрази первый удар до своего следующего хода. Ход сохраняется.'},
-    {id:'RECOVER', name:'Вернуть HP', icon:'antimage_counterspell', mana:80, cd:0, info:'Вместо щита верни 50% последнего урона. Ход сохраняется.'}
+    {id:'COUNTER', name:'Counterspell', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом и лечением: 4 хода. Скрыто отрази первый удар. Ход сохраняется.'},
+    {id:'RECOVER', name:'Вернуть HP', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом: 4 хода. Верни 50% последнего урона. Ход сохраняется.'}
   ],
   LS: [
     {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:125, cd:4, target:true, info:'Союзник в радиусе 2. Выйди на следующем ходу или потеряешь 220 HP. Фигура погибнет.'},
@@ -756,7 +757,7 @@ function connect(){
      connected=true;retry=1000;verified=m.verified
      el('account').textContent=m.player.name+(verified?' · '+m.player.mmr+' MMR':' · без рейтинга')
      el('recent').textContent=m.history.map(g=>new Date(g.played).toLocaleDateString('ru-RU')+' · '+formats[g.mode].name+' · '+g.name+' · '+(g.won?'Победа':'Поражение')+(g.rated?(g.won?' +25':' −25'):'')).join('\n')||'Пока нет партий'
-     inventory=m.inventory||[]; renderInventory(); contacts=m.friends
+     inventory=m.inventory||[]; renderInventory(); renderReactionPins(); contacts=m.friends
      contactList('friends',contacts,'Удалить · ','REMOVE')
      if(!contacts.length)el('friends').textContent='Добавляй соперников из истории партий.'
      const history=el('recent').textContent
@@ -1416,7 +1417,7 @@ function skillReady(h,sp){
   if(sp.id==='AIM') return !h.shot;
   if(sp.id==='SHOOT') return !!h.shot;
   if(sp.id==='COUNTER' || sp.id==='RECOVER'){
-    if(h.counterUsed) return false;
+    if(h.counterUsed || h.cds.COUNTER>0 || h.cds.RECOVER>0) return false;
     if(sp.id==='RECOVER' && !(h.lastHit>=2)) return false;
   }
   return true;
@@ -1839,6 +1840,7 @@ function executeInstantSkill(skillId) {
   if(skillId==='COUNTER' || skillId==='RECOVER'){
     const cost=HERO_SKILLS.AM.find(sp=>sp.id===skillId).mana;
     h.mana-=cost;
+    h.cds.COUNTER=4;h.cds.RECOVER=4;
     h.counterUsed=true;
     if(skillId==='COUNTER'){
       h.ward=cost;
@@ -2428,11 +2430,16 @@ reactions.forEach(([icon,label],id)=>{
  button.onclick=()=>react(mySide,id);
  el('faceList').appendChild(button);
 });
-for(const [id,item,label] of [[9,'pin_pososisticker','Пин 1'],[10,'pin_stickeranime','Пин 2']]){
- if(!inventory.includes(item))continue;
- const button=document.createElement('button');
- const video=document.createElement('video');video.src=pinVideos[item];video.autoplay=true;video.loop=true;video.muted=true;video.playsInline=true;video.className='dev-pin '+((item==='pin_pososisticker')?'dev-gold':'dev-red');video.style.cssText='width:42px;height:42px;object-fit:contain';
- button.append(video,document.createTextNode(label));button.onclick=()=>react(mySide,id);el('faceList').appendChild(button);
+function renderReactionPins(){
+ const list=el('faceList');
+ list.querySelectorAll('[data-pin]').forEach(button=>button.remove());
+ for(const [id,item,label] of [[9,'pin_pososisticker','Пин 1'],[10,'pin_stickeranime','Пин 2']]){
+  if(!inventory.includes(item))continue;
+  const button=document.createElement('button');button.type='button';button.className='pin-option';button.dataset.pin=item;
+  button.setAttribute('aria-label',label+' отправить');
+  const video=document.createElement('video');video.src=pinVideos[item];video.autoplay=true;video.loop=true;video.muted=true;video.playsInline=true;video.className='dev-pin '+(item==='pin_pososisticker'?'dev-gold':'dev-red');video.style.cssText='width:42px;height:42px;object-fit:contain';
+  button.append(video,document.createTextNode(label));button.onclick=()=>react(mySide,id);list.appendChild(button);
+ }
 }
 function durationOK(s){return Number.isInteger(s)&&s>=1&&s<=3600}
 function validBreak(s){
