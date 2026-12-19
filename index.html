@@ -325,7 +325,7 @@ summary{cursor:pointer;color:#dae4f6}
 #socialText{color:#b4c5dc}
 #social.paused #socialText{font-size:16px;font-weight:bold;color:#ffce76}
 #offerRow{padding-top:5px}
-#faceList{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding-top:5px}
+#faceList{max-height:40vh;overflow-y:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding-top:5px}
 #faceList button{font-size:12px;padding:4px}
 #faceList .pin-option{display:flex;align-items:center;justify-content:center;gap:4px}
 #faceList b{display:block;font-size:23px}
@@ -1068,6 +1068,12 @@ function getIceWallCells(hr, hc, direction) {
   }
   return cells;
 }
+function heroPortrait(p,viewer){
+  if(p.heroKey==='INV' && (p.herobrine || (p.color===viewer && inventory.includes('skin_invoker_herobrine'))))
+    return 'skin_invoker_herobrine.jpg';
+  return HERO_BASE[p.heroKey].file;
+}
+
 function renderAll() {
   if (!state) return;
   matchUI();
@@ -1155,7 +1161,7 @@ function renderAll() {
         if (!isHiddenInvis) {
           if (p.type === "H") {
             const img = document.createElement("img");
-            img.src = assetUrl(HERO_BASE[p.heroKey].file);
+            img.src = assetUrl(heroPortrait(p,viewer));
             img.onerror = () => {
               if (p.heroKey === "INV" && !img.dataset.fallbackTried) {
                 img.dataset.fallbackTried = "1";
@@ -1244,7 +1250,7 @@ function renderHud(elId, side, viewer) {
 
   el.innerHTML = `
     <div class="hud-side">
-      <img src="${assetUrl(skinFrame?SF_SKIN_FILE:HERO_BASE[h.heroKey].file)}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}">
+      <img src="${assetUrl(skinFrame?SF_SKIN_FILE:heroPortrait(h,viewer))}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}">
       <div>
         <div style="font-weight:700;">${side === "w" ? "⚪" : "⚫"} ${HERO_BASE[h.heroKey].name} ${h.invis > 0 ? "(👻 " + h.invis + " х.)" : ""}</div>
         <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : attackPower(h)}${h.rage ? " · Rage ×"+h.rage : ""}${h.rot ? " · Rot ×"+h.rot : ""}${h.scurry ? " · Scurry ×"+h.scurry : ""}${h.shot ? " · 🎯 "+h.shot : ""}${h.noMana ? " · Без регена ×"+h.noMana : ""}</div>
@@ -2380,40 +2386,67 @@ const reactions=[
  ['🫣','Ой-ой…'],['😏','Это всё?'],['🧠','Гений!'],
  ['💀','В таверну!'],['🔥','Красиво!'],['🤝','GG']
 ];
-const pinVideos={
+const pinFiles={
+ pin_742ypod:'assets/pin_742ypod.jpg',
+ pin_dislike:'assets/pin_dislike.jpg',
+ pin_like:'assets/pin_like.jpg',
+ pin_patrik_blya:'assets/pin_patrik_blya.jpg',
+ pin_qcoldovod:'assets/pin_qcoldovod.jpg',
+ pin_saturaet:'assets/pin_saturaet.jpg',
+ pin_spilysjary:'assets/pin_spilysjary.jpg',
+ pin_viblyadok:'assets/pin_viblyadok.jpg',
+
  pin_pososisticker:'assets/pin_pososisticker.webm',pin_stickeranime:'assets/pin_stickeranime.webm',
  pin_no_no_no:'assets/pin_no-no-no.gif',pin_laugh:'assets/pin_laugh.gif',pin_blushing:'assets/pin_blushing.gif',
  pin_yui:'assets/pin_yui.gif',pin_no_no_no_cry:'assets/pin_no-no-no_cry.gif'
 };
 const pinLabels={
+ pin_742ypod:'Патрик с водой',
+ pin_dislike:'Дизлайк',
+ pin_like:'Лайк',
+ pin_patrik_blya:'Патрик на крючке',
+ pin_qcoldovod:'Маска',
+ pin_saturaet:'Улыбка',
+ pin_spilysjary:'С пылу с жару',
+ pin_viblyadok:'Роналду',
+
  pin_pososisticker:'Пин 1',pin_stickeranime:'Пин 2',pin_no_no_no:'Не-не-не',pin_laugh:'Смех',
  pin_blushing:'Смущение',pin_yui:'Yui ♡',pin_no_no_no_cry:'Не-не-не · слёзы'
 };
 const reactionPins=[
  [9,'pin_pososisticker'],[10,'pin_stickeranime'],[11,'pin_no_no_no'],[12,'pin_laugh'],
- [13,'pin_blushing'],[14,'pin_yui'],[15,'pin_no_no_no_cry']
+ [13,'pin_blushing'],[14,'pin_yui'],[15,'pin_no_no_no_cry'],
+ [16,'pin_742ypod'],[17,'pin_dislike'],[18,'pin_like'],[19,'pin_patrik_blya'],[20,'pin_qcoldovod'],[21,'pin_saturaet'],[22,'pin_spilysjary'],[23,'pin_viblyadok']
 ];
 const reactionPinById=Object.fromEntries(reactionPins.map(([id,item])=>[id,item]));
 function createPinMedia(item,className='',cssText=''){
- const src=pinVideos[item],isGif=src?.toLowerCase().endsWith('.gif');
- const media=document.createElement(isGif?'img':'video');media.src=src;
- if(isGif)media.alt=pinLabels[item]||'Пин';
+ const src=pinFiles[item],isImage=!src.endsWith('.webm');
+ const media=document.createElement(isImage?'img':'video');media.src=src;
+ if(isImage)media.alt=pinLabels[item]||'Пин';
  else{media.poster=src;media.autoplay=true;media.loop=true;media.muted=true;media.playsInline=true}
  media.className=className;media.style.cssText=cssText;
  return media;
 }
+function developerFrame(item){
+ if(item==='pin_pososisticker'||item==='skin_sf_1')return 'dev-gold';
+ if(item==='pin_stickeranime'||item==='skin_sf_2')return 'dev-red';
+ return '';
+}
 function renderInventory(){
  const box=el('inventoryItems');if(!box)return;
  box.replaceChildren();
- for(const item of inventory.filter(x=>pinVideos[x]||x.startsWith('skin_sf_'))){
-   const isSkin=item.startsWith('skin_sf_'), frame=(item==='pin_pososisticker'||item==='skin_sf_1')?'gold':'red';
+ for(const item of inventory.filter(x=>pinFiles[x]||x.startsWith('skin_sf_')||x==='skin_invoker_herobrine')){
+   const invoker=item==='skin_invoker_herobrine';
+   const isSkin=invoker||item.startsWith('skin_sf_');
+   const frame=developerFrame(item);
    const media=isSkin?document.createElement('img'):createPinMedia(item);
-   if(isSkin)media.src=assetUrl(SF_SKIN_FILE);
-   media.className='dev-'+frame;media.style.cssText='width:64px;height:64px;object-fit:contain;border-radius:8px;background:#111';
-   const label=document.createElement('span');label.textContent='✦ '+(isSkin?'Shadow Fiend · уникальный скин':pinLabels[item]||'Анимированный пин')+' ✦';
+   if(isSkin)media.src=assetUrl(invoker?'skin_invoker_herobrine.jpg':SF_SKIN_FILE);
+   media.className=frame;media.style.cssText='width:64px;height:64px;object-fit:contain;border-radius:8px;background:#111';
+   const label=document.createElement('span');const name=invoker?'Invoker · Herobrine':isSkin?'Shadow Fiend · уникальный скин':pinLabels[item];
+   label.textContent=frame?'✦ '+name+' ✦':name;
    const row=document.createElement('div');row.className='row';row.style.cssText='display:flex;align-items:center;gap:8px';row.append(media,label);box.append(row);
  }
- if(!box.childNodes.length)box.textContent='Пока пусто. Введи персональный код на пин.';
+ if(!box.childNodes.length)box.textContent='Введи код в Telegram, чтобы получить пин или скин.';
 }
 function redeemCode(){
  if(!connected)return el('redeemStatus').textContent='Сначала открой игру через Telegram и подключись к серверу.';
@@ -2426,7 +2459,7 @@ function toggleFaces(open=el('faceList').classList.contains('hidden')){
 }
 function bubble(text){
  clearTimeout(bubbleTimer);
- if(typeof text==='object'&&text?.item&&pinVideos[text.item]){
+ if(typeof text==='object'&&text?.item&&pinFiles[text.item]){
    const media=createPinMedia(text.item,'','width:84px;height:84px;object-fit:contain;display:block');
    const box=el('bubble');box.replaceChildren(media);box.classList.remove('hidden');
    bubbleTimer=setTimeout(()=>box.classList.add('hidden'),2400);return;
@@ -2463,8 +2496,8 @@ function renderReactionPins(){
   if(!inventory.includes(item))continue;
   const button=document.createElement('button');button.type='button';button.className='pin-option';button.dataset.pin=item;
   button.setAttribute('aria-label',pinLabels[item]+' отправить');
-  const media=createPinMedia(item,'dev-pin '+(item==='pin_pososisticker'?'dev-gold':'dev-red'),'width:42px;height:42px;object-fit:contain');
-  button.append(media,document.createTextNode(pinLabels[item]));button.onclick=()=>react(mySide,id);list.appendChild(button);
+  const media=createPinMedia(item,'dev-pin '+developerFrame(item),'width:42px;height:42px;object-fit:contain');
+  button.title=pinLabels[item];button.append(media);button.onclick=()=>react(mySide,id);list.appendChild(button);
  }
 }
 function durationOK(s){return Number.isInteger(s)&&s>=1&&s<=3600}

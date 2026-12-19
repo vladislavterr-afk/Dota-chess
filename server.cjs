@@ -17,7 +17,8 @@ const queryText=`CREATE TABLE IF NOT EXISTS players(
  CREATE TABLE IF NOT EXISTS inventory(owner text REFERENCES players(id),item text NOT NULL,acquired timestamptz DEFAULT now(),PRIMARY KEY(owner,item));`
 const reactionPins={
  9:'pin_pososisticker',10:'pin_stickeranime',11:'pin_no_no_no',12:'pin_laugh',
- 13:'pin_blushing',14:'pin_yui',15:'pin_no_no_no_cry'
+ 13:'pin_blushing',14:'pin_yui',15:'pin_no_no_no_cry',
+ 16:'pin_742ypod',17:'pin_dislike',18:'pin_like',19:'pin_patrik_blya',20:'pin_qcoldovod',21:'pin_saturaet',22:'pin_spilysjary',23:'pin_viblyadok'
 }
 function identify(m,token){
  if(!m.init||!token){
@@ -50,6 +51,15 @@ async function start(db,origin,token){
  ]
  for(const [hash,item] of promoCodes)await db.query('INSERT INTO promo_codes(code_hash,item,uses_left) VALUES($1,$2,1) ON CONFLICT(code_hash) DO NOTHING',[hash,item])
  const reusableCodes=[
+ ['c8f659f49e68feb1b1bdd67ec5ad01f0f0207ae0fcf316991a3792c13969f42c','pin_742ypod'],
+ ['d58f3a16aae1dbe6fd4b22548904100be006681e4d3492f93da49dd8e9e94a93','pin_dislike'],
+ ['a1e29c24d97f58aacb4a10aab0c0ec9569e8e3d1e367df6ab05a248d5c0424e0','pin_like'],
+ ['efebd68ecf4ae4d65cbe498acc791ff218deb2ac40bf27ccf18361c20616d813','pin_patrik_blya'],
+ ['0c99b8a8a2f97dc0062f74002bcead0bde73b4aac39e79c907c3186b8f402b98','pin_qcoldovod'],
+ ['4ea524994350d26a2e5ea3ebfc3e66e91e61bc223b3c414a31d5ffccc2359ef3','pin_saturaet'],
+ ['1aec4a9f264c5d2ff68c8d7ce81fd8744eb8919b2e01dc6141516f49883a3b88','pin_spilysjary'],
+ ['eabfdbfed6650cc33039bc567558b8083139ebee2a1aa813b95d6e582e990b5b','pin_viblyadok'],
+ ['9e07fd2fac29bd664fbb3e550128d0871fa26699e1720f1c21c27e81b7f83213','skin_invoker_herobrine'],
  ['038d820577c93db5a01f38caa67b89acff730999a61f87b8c720926782c5a0ed','pin_no_no_no'],
  ['54ad204305c026276d3d6907275cf2d8debd3ea1c0f09c0836b808258ec81e03','pin_laugh'],
  ['93e611a125188a2d1fa100e6def38ff89d1a94a3af1b9623be894cd0708ce2e5','pin_blushing'],
@@ -63,10 +73,10 @@ async function start(db,origin,token){
    let path
    try{path=decodeURIComponent(req.url.split('?')[0])}catch{}
    if(path==='/'||path==='/index.html')path='/index.html'
-   else if(!/^\/(assets\/)?[\w ()-]+\.(png|gif|webm)$/.test(path)){res.writeHead(404);return res.end()}
+   else if(!/^\/(assets\/)?[\w ()-]+\.(png|gif|webm|jpg)$/.test(path)){res.writeHead(404);return res.end()}
    fs.readFile('.'+path,(err,data)=>{
      if(err){res.writeHead(404);return res.end()}
-     res.setHeader('Content-Type',path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.gif')?'image/gif':path.endsWith('.webm')?'video/webm':'image/png')
+     res.setHeader('Content-Type',path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.gif')?'image/gif':path.endsWith('.webm')?'video/webm':path.endsWith('.jpg')?'image/jpeg':'image/png')
      res.end(data)
    })
  })
@@ -117,11 +127,13 @@ async function start(db,origin,token){
  }
  async function sync(r,only){
    const view=r.game?.snapshot()
-   const frames={}
+   const frames={}, herobrine={}
    for(const side of ['w','b']){
      const owner=online.get(r[side])?.user?.id
      if(owner){
-       const item=(await db.query("SELECT item FROM inventory WHERE owner=$1 AND item IN('skin_sf_1','skin_sf_2') ORDER BY item LIMIT 1",[owner])).rows[0]?.item
+       const skins=(await db.query("SELECT item FROM inventory WHERE owner=$1 AND item IN('skin_sf_1','skin_sf_2','skin_invoker_herobrine') ORDER BY item",[owner])).rows.map(row=>row.item)
+       herobrine[side]=skins.includes('skin_invoker_herobrine')
+       const item=skins.find(key=>key.startsWith('skin_sf_'))
        frames[side]=item==='skin_sf_1'?'gold':item==='skin_sf_2'?'red':null
      }
    }
@@ -135,6 +147,7 @@ async function start(db,origin,token){
        const board=view.state.board.map(row=>row.map(p=>{
          if(!p || p.color===side)return p
          if(p.invis>0)return null
+         if(p.heroKey==='INV'&&herobrine[p.color])return {...p,herobrine:true}
          if(p.type==='H'&&p.heroKey==='SF'&&frames[p.color])return {...p,skinFrame:frames[p.color]}
          if(p.heroKey==='HW'){
            const {shot,...publicHero}=p
@@ -186,7 +199,7 @@ async function start(db,origin,token){
        return send(ws,{type:'REDEEM',ok:false,text:already.rows.length?'Этот предмет уже в инвентаре.':'Код недействителен или уже использован.'})
      }
      await profile(ws)
-     return send(ws,{type:'REDEEM',ok:true,item:result.rows[0].item,text:result.rows[0].item.startsWith('skin_')?'Скин Shadow Fiend добавлен в инвентарь!':'Пин добавлен в инвентарь!'})
+     return send(ws,{type:'REDEEM',ok:true,item:result.rows[0].item,text:result.rows[0].item.startsWith('skin_')?'Скин добавлен в инвентарь!':'Пин добавлен в инвентарь!'})
    }
    const r=active.get(id)
    if(['ADD','REMOVE','INVITE'].includes(m.type)){
@@ -237,14 +250,14 @@ async function start(db,origin,token){
      }
    }else{
      if(m.type==='FACE'){
-       if(!Number.isInteger(m.id)||m.id<0||m.id>15||Date.now()<ws.nextFace)return
+       if(!Number.isInteger(m.id)||m.id<0||(m.id>=9 && !reactionPins[m.id])||Date.now()<ws.nextFace)return
        ws.nextFace=Date.now()+3000
        const recipient=online.get(side==='w'?r.b:r.w)
        if(m.id<9)return send(recipient,{type:'FACE',id:m.id})
        const item=reactionPins[m.id]
        if(!item)return
        if(!(await db.query('SELECT 1 FROM inventory WHERE owner=$1 AND item=$2',[id,item])).rows.length)return
-       if(recipient)send(recipient,{type:'FACE',id:m.id,item})
+       return send(recipient,{type:'FACE',id:m.id,item})
      }
      if(!r.game.tick()){
        // Each player sees a revision sequence without the opponent's private casts.
