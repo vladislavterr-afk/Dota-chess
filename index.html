@@ -334,6 +334,21 @@ summary{cursor:pointer;color:#dae4f6}
 #breakDialog label,#breakDialog button{flex:1;min-width:0}
 #breakDialog input{display:block;margin-top:5px;width:100%;user-select:text;font-size:20px;background:#10151d;color:white;border:1px solid #44536a;border-radius:8px;padding:10px}
 #breakDialog p{margin:12px 0;color:#b4c5dc;line-height:1.45}
+#botLink { background:#123249; border-color:#2b82af; color:#b9eaff; text-decoration:none; margin-top:10px }
+#networks a { display:flex; justify-content:space-between; align-items:center; padding:12px 2px; color:#e6edf3; text-decoration:none; border-bottom:1px solid var(--border) }
+#networks a span { color:#8ed5ff; font-size:12px }
+#tryHero {color:#72ebc6;background:#123530;border-color:#32766a}
+#lab {display:grid; gap:6px}
+#lab .labRow {display:grid; grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#lab .btn,#lab select {padding:9px 5px;font-size:13px;min-height:40px}
+#lab select {width:100%;min-width:0;background:#111923;color:#fff;border:1px solid var(--border);border-radius:8px}
+#labTools {display:grid;gap:7px;padding:10px}
+#labTools label {display:flex;align-items:center;gap:8px;font-size:14px}
+#labTools input {width:20px;height:20px;margin:0;accent-color:#67e6bb}
+#labMeter {font-size:13px;text-align:center;color:#89edcf;font-variant-numeric:tabular-nums}
+#labNotice {font-size:13px;text-align:center;color:#ffce72}
+#board.placing .cell {cursor:crosshair}
+#board.placing .cell:empty {box-shadow:inset 0 0 0 2px #67e6bb77}
 </style>
 </head>
 <body>
@@ -347,6 +362,7 @@ summary{cursor:pointer;color:#dae4f6}
     <div style="display:grid;gap:8px">
       <button class="btn btn-green hidden" id="queue" onclick="findGame()">Найти соперника · ±25 MMR</button>
       <button class="btn btn-primary" onclick="createRoom()">Создать онлайн-комнату</button>
+      <button class="btn" id="tryHero" onclick="startLab()">◎ Испытать героя</button>
       <button class="btn" id="bot" onclick="startBot()">Против бота</button>
       <button class="btn" id="local" onclick="startHotseat()">Вдвоём на одном экране</button>
       <div class="row">
@@ -355,6 +371,12 @@ summary{cursor:pointer;color:#dae4f6}
       </div>
     </div>
     <p id="lobby-status" role="status" style="font-size:12px;color:#ffc475;text-align:center;margin-top:8px"></p>
+    <a class="btn hidden" id="botLink" href="https://t.me/mobachessbot" target="_blank" rel="noopener noreferrer">Открыть бота в Telegram ↗</a>
+    <details id="networks"><summary>Наши соцсети</summary>
+      <a href="https://t.me/dotaChessnews" target="_blank" rel="noopener noreferrer">Telegram-канал <span>@dotaChessnews ↗</span></a>
+      <a href="https://tiktok.com/@dotaachess" target="_blank" rel="noopener noreferrer">TikTok <span>@dotaachess ↗</span></a>
+      <a href="https://t.me/mobachessbot" target="_blank" rel="noopener noreferrer">Игровой бот <span>@mobachessbot ↗</span></a>
+    </details>
     <details><summary>Как играть</summary>Уничтожь героя соперника. Выбери фигуру и подсвеченную клетку. Если цель пережила удар, атакующий остаётся на месте. Способности расходуют ману, большинство завершает ход. В Турбо и All Pick при истечении времени ход переходит сопернику. В Ranked проигрывает тот, у кого закончилось время. При входе по коду режим выбирается автоматически.</details>
     <details><summary id="account">Профиль на сервере</summary><div id="recent" style="white-space:pre-line"></div></details>
     <details><summary>Друзья</summary><div id="friends"></div></details>
@@ -467,6 +489,33 @@ summary{cursor:pointer;color:#dae4f6}
     <div class="board-wrap" id="board"></div>
     <div class="hud-bar" id="hud-bottom"></div>
     <div class="card skills-panel" id="controls-panel" style="padding:8px;"></div>
+    <section id="lab" class="hidden">
+      <div id="labMeter" aria-live="polite"></div>
+      <div class="labRow">
+        <button class="btn" id="toolsToggle" aria-expanded="false" aria-controls="labTools" onclick="toggleTools()">☷ Полигон</button>
+        <button class="btn btn-green" id="advance" onclick="advanceLab()">Следующий ход →</button>
+      </div>
+      <div id="labNotice" role="status"></div>
+      <div id="labTools" class="card hidden">
+        <label><input type="checkbox" id="turns" onchange="setLabTurns(this.checked)">По очереди за обе стороны</label>
+        <div class="labRow">
+          <select id="spawnType" aria-label="Кого поставить" onchange="labOptions()">
+            <option value="hero">Герой противника</option><option value="b">Фигура чёрных</option>
+            <option value="w">Фигура белых</option><option value="dummy">Манекен</option>
+          </select>
+          <select id="spawnUnit" aria-label="Выбор героя или фигуры"></select>
+        </div>
+        <div class="labRow">
+          <button class="btn btn-green" onclick="prepareLab(false)">Поставить</button>
+          <button class="btn" onclick="prepareLab(true)">Убрать с доски</button>
+          <button class="btn" onclick="labRefresh('mana')">Полная мана</button>
+          <button class="btn" onclick="labRefresh('cd')">Сбросить КД</button>
+          <button class="btn" onclick="labRefresh('damage')">Обнулить урон</button>
+          <button class="btn" onclick="resetLab()">Сначала</button>
+        </div>
+        <button class="btn" onclick="startLab()">Сменить героя</button>
+      </div>
+    </section>
   </div>
 </div>
 
@@ -551,6 +600,7 @@ const HERO_BASE = {
 };
 
 const PIECE_STATS = {
+  D: {hp:1, atk:0, w:'🎯', b:'🎯'},
   P: { hp: 100, atk: 200, w: "♙", b: "♟" },
   N: { hp: 200, atk: 300, w: "♘", b: "♞" },
   B: { hp: 200, atk: 300, w: "♗", b: "♝" },
@@ -731,6 +781,96 @@ function copyRoomCode() {
   setTimeout(() => { el.innerText = roomCode; }, 1000);
 }
 
+let labPlacement=null;
+function startLab(){
+  if(busy)return;
+  choose('A');
+  startHotseat();
+  mode='lab';
+  el('screen-game').classList.add('hidden');
+  el('pickMode').textContent='ПОЛИГОН';
+  el('pick-turn-label').textContent='Выбери героя для тренировки';
+  el('pick-status').textContent='Без таймера и рейтинга';
+}
+function resetLab(){
+  selected=castSkill=boardAnimation=labPlacement=null;
+  initMatch();
+  el('turns').checked=false;
+  el('lab').classList.remove('hidden');
+  el('modeName').textContent='ПОЛИГОН';
+  el('quit').textContent='В меню';
+  el('quit').onclick=()=>location.reload();
+  el('spawnType').value='hero';
+  labOptions();toggleTools(false);renderAll();
+}
+function toggleTools(show=el('labTools').classList.contains('hidden')){
+  labPlacement=null;
+  el('labTools').classList.toggle('hidden',!show);
+  el('toolsToggle').setAttribute('aria-expanded',String(show));
+  renderAll();
+  if(show)el('labTools').scrollIntoView({block:'nearest'});
+}
+function labOptions(){
+  const type=el('spawnType').value;
+  const options=type==='hero'?Object.entries(HERO_BASE).map(([k,h])=>[k,h.name]):
+    type==='dummy'?[['D','Бессмертный']]:Object.entries({P:'Пешка',N:'Конь',B:'Слон',R:'Ладья',Q:'Ферзь'});
+  el('spawnUnit').replaceChildren(...options.map(([k,name])=>new Option(name,k)));
+}
+function prepareLab(remove){
+  toggleTools(false);
+  selected=castSkill=null;
+  labPlacement={remove,type:el('spawnType').value,key:el('spawnUnit').value};
+  renderAll();
+  el('board').scrollIntoView({block:'center'});
+}
+function placeLab(r,c){
+  const {type,key,remove}=labPlacement, target=state.board[r][c];
+  if(remove){
+    if(!target || target.guest || (target.type==='H'&&target.color==='w')){
+      state.log='Выбери фигуру, манекен или вражеского героя.';renderAll();return;
+    }
+    state.board[r][c]=null;
+  }else{
+    if(target || isWallAt(r,c)){state.log='Клетка занята. Выбери свободную.';renderAll();return}
+    if(type==='hero'){
+      const old=getHero('b');
+      if(old)state.board[old.r][old.c]=null;
+      state.board[r][c]=createPiece('b','H',key);
+    }else{
+      if(type==='dummy')state.board.forEach(row=>row.forEach((p,i)=>{if(p?.type==='D')row[i]=null}));
+      state.board[r][c]=createPiece(type==='w'?'w':'b',key);
+    }
+  }
+  if(!getHero(state.turn))state.turn='w';
+  labPlacement=null;
+  state.log=(remove?'Убрано с ':'Поставлено на ')+cellName(r,c);
+  renderAll();
+}
+function labRefresh(kind){
+  const hero=getHero(state.turn)?.p;
+  if(kind==='damage')state.lab.last=state.lab.total=0;
+  if(hero && kind==='mana')hero.mana=hero.maxMana;
+  if(hero && kind==='cd')for(const id in hero.cds)hero.cds[id]=0;
+  renderAll();
+}
+function setLabTurns(enabled){
+  state.lab.turns=enabled;
+  if(!enabled)state.turn='w';
+  selected=castSkill=null;
+  renderAll();
+}
+function advanceLab(){
+  labPlacement=null;
+  endTurn(true);
+}
+function labUI(){
+  const lab=state.lab;
+  el('clock').textContent=lab.turns?'По очереди':'Свободно';
+  el('labMeter').textContent='🎯 Манекен · Последний удар '+lab.last+' · Всего '+lab.total;
+  el('labNotice').textContent=labPlacement?(labPlacement.remove?'Нажми на фигуру · Полигон для отмены':'Нажми на свободную клетку · Полигон для отмены'):
+    (lab.turns && !getHero('b')?'Поставь героя противника, чтобы играть за чёрных.':'');
+  el('board').classList.toggle('placing',!!labPlacement);
+}
 function startHotseat() {
   if(format==='R'||busy)return;
   mode = "hotseat";
@@ -753,6 +893,10 @@ function pickHero(heroKey) {
 
   if(format==='R'&&ban===null){sendBan(heroKey);return}
   if(!allowed(heroKey))return;
+  if(mode==='lab'){
+    picks={w:heroKey,b:null};
+    resetLab();return;
+  }
   if(mode==='bot'){
     picks={w:heroKey,b:heroKey==='SF'?'WK':heroKey==='WK'?'SF':Math.random()<.5?'SF':'WK'};
     initMatch();return;
@@ -818,11 +962,14 @@ function createPiece(color, type, heroKey = null) {
 }
 
 function initMatch() {
-  if(!allowed(picks.w)||!allowed(picks.b))return;
+  if(!allowed(picks.w)||(mode!=='lab'&&!allowed(picks.b)))return;
   tickStart=performance.now();
   const board = Array.from({ length: 8 }, () => Array(8).fill(null));
   const order = ["R", "N", "B", "Q", "H", "B", "N", "R"];
-  for (let c = 0; c < 8; c++) {
+  if(mode==='lab'){
+    board[4][4]=createPiece('w','H',picks.w);
+    board[0][4]=createPiece('b','D');
+  }else for (let c = 0; c < 8; c++) {
     board[0][c] = createPiece("b", order[c], order[c] === "H" ? picks.b : null);
     board[1][c] = createPiece("b", "P");
     board[6][c] = createPiece("w", "P");
@@ -838,6 +985,10 @@ function initMatch() {
     log: "Матч начался! Ход Белых.",
     winner: null
   };
+  if(mode==='lab'){
+    state.lab={last:0,total:0,turns:false};
+    state.log='Манекен на E8. Выбери способность или добавь цель.';
+  }
   actionLock = false;
   syncState();
   showGameScreen();
@@ -863,7 +1014,7 @@ function getHero(color) {
 }
 
 function activeControlSide() {
-  return mode === "hotseat" ? state.turn : mySide;
+  return mode === "hotseat" || mode==="lab" ? state.turn : mySide;
 }
 
 function isMyTurn() {
@@ -912,7 +1063,7 @@ function renderAll() {
     ind.innerText = "Синхронизация...";
     ind.className = "turn-pill turn-enemy";
   } else if (isMyTurn()) {
-    ind.innerText = mode === "hotseat" ? `Ход: ${state.turn === "w" ? "Белые" : "Чёрные"}` : "Твой ход";
+    ind.innerText = mode === "hotseat" || mode==="lab" ? `Ход: ${state.turn === "w" ? "Белые" : "Чёрные"}` : "Твой ход";
     ind.className = "turn-pill turn-my";
   } else {
     ind.innerText = "Ход врага...";
@@ -1045,6 +1196,10 @@ function renderHud(elId, side, viewer) {
   const el = document.getElementById(elId);
   const hObj = getHero(side);
   if (!hObj) {
+    if(mode==='lab'){
+      el.textContent=side==='b'?'Полигон · Добавь героя противника в панели снизу':'Герой повержен · Начни сначала';
+      return;
+    }
     if(state.hidden&&side!==viewer){el.textContent="👻 Invoker невидим";return}
     el.innerHTML = `<span style="color:#f85149; font-weight:700;">💀 Герой повержен</span>`;
     return;
@@ -1374,6 +1529,7 @@ function pressInvoke() {
 }
 
 function toggleCast(skillId) {
+  if(mode==="lab")labPlacement=null;
   if (!isMyTurn()) return;
   if (skillId === "GW" || skillId === "FORGE") {
     dispatchAction({ type: "INSTANT", skill: skillId });
@@ -1390,11 +1546,13 @@ function cancelCast() {
 }
 
 function castInstant(skillId) {
+  if(mode==="lab")labPlacement=null;
   if (!isMyTurn()) return;
   dispatchAction({ type: "INSTANT", skill: skillId });
 }
 
 function onCellClick(r, c) {
+  if(mode==='lab' && labPlacement)return placeLab(r,c);
   if (!isMyTurn()) return;
 
   if (castSkill) {
@@ -1604,6 +1762,12 @@ function paySkill(h,id){
 function applyDamage(r, c, dmg, srcName, source, reflected=false) {
   const t = state.board[r][c];
   if (!t) return;
+  if(mode==='lab' && t.type==='D'){
+    state.lab.last=dmg;
+    state.lab.total+=dmg;
+    state.log+=' Манекен получил '+dmg+' урона.';
+    return;
+  }
   if(t.heroKey==='AM'){
     if(t.ward && !reflected){
       delete t.ward;
@@ -1897,7 +2061,11 @@ function executeMove(r1, c1, r2, c2, farm=false) {
   endTurn();
 }
 
-function endTurn() {
+function endTurn(manual=false) {
+  if(mode==='lab' && !state.lab.turns && !manual){
+    selected=castSkill=null;
+    renderAll();return;
+  }
   settle();selected=null;castSkill=null;
   const actor=getHero(state.turn);
   if(actor){
@@ -1938,7 +2106,7 @@ function endTurn() {
 
   const wHero = getHero("w");
   const bHero = getHero("b");
-  if (!wHero || !bHero) {
+  if (mode!=='lab' && (!wHero || !bHero)) {
     state.winner = !wHero ? "b" : "w";
     syncState();
     renderAll();
@@ -1987,6 +2155,10 @@ function endTurn() {
     }
   }
 
+  if(mode==='lab'){
+    if(state.turn==='b' && (!state.lab.turns || !getHero('b')))return endTurn(true);
+    renderAll();return;
+  }
   if (!getHero("w") || !getHero("b")) {
     state.winner = !getHero("w") ? "b" : "w";
   }
@@ -2096,6 +2268,7 @@ function clockText(ms){
 }
 let lastPauseSync=0;
 function updateClock(){
+ if(mode==='lab')return false;
  if(!state||state.winner)return;
  if(state.paused){
   const remaining=Math.max(0,pauseUntil-Date.now());
@@ -2277,6 +2450,7 @@ function hostBreak(by,msg){
 }
 
 function matchUI(){
+ if(mode==='lab' && state.lab){labUI();return}
  renderSocial();
  if(state.winner){record();return}
  if(mode==='bot'&&state.turn==='b'&&!thinking){
@@ -2288,6 +2462,23 @@ for(const [k,f] of Object.entries(formats)){
  btn.className='format';btn.id='fmt'+k;btn.style.setProperty('--tone',f.color);
  btn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+f.icon+'"/></svg><span><strong>'+f.name+'</strong><small>'+f.sub+'</small></span>';
  btn.onclick=()=>choose(k);el('formats').appendChild(btn);
+}
+function refreshBotLink(){
+  const app=window.Telegram?.WebApp;
+  const launched=app?.initData || new URLSearchParams(location.hash.slice(1)).has('tgWebAppData');
+  el('botLink').classList.toggle('hidden',!!launched);
+}
+refreshBotLink();
+window.addEventListener('load',refreshBotLink);
+for(const link of document.querySelectorAll('#networks a, #botLink')){
+  link.addEventListener('click',event=>{
+    const app=window.Telegram?.WebApp;
+    if(!app?.initData)return;
+    const open=link.hostname==='t.me' ? app.openTelegramLink : app.openLink;
+    if(open){
+      try{open.call(app,link.href);event.preventDefault()}catch{}
+    }
+  });
 }
 choose('T');showProfile();setInterval(updateClock,150);
 
