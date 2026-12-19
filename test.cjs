@@ -239,7 +239,7 @@ test('Mana Break requires a lethal adjacent hit and grants permanent growth',()=
    assert.equal(hero.atk,180+atk)
    assert.equal(hero.maxMana,220+mp)
    assert.equal(hero.mana,220-75+mp)
-   assert.ok(!hero.cds.MANA_BREAK)
+   assert.equal(hero.cds.MANA_BREAK,3)
  }
 })
 test('Blink jumps exactly two cells in eight directions, never onto units or walls',()=>{
