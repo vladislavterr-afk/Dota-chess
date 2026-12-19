@@ -12,8 +12,13 @@ const queryText=`CREATE TABLE IF NOT EXISTS players(
  CREATE TABLE IF NOT EXISTS contacts(owner text REFERENCES players,friend text REFERENCES players,PRIMARY KEY(owner,friend));
  CREATE INDEX IF NOT EXISTS whites ON games(w,played DESC);
  CREATE INDEX IF NOT EXISTS blacks ON games(b,played DESC);
- CREATE TABLE IF NOT EXISTS promo_codes(code_hash text PRIMARY KEY,item text NOT NULL,uses_left int NOT NULL CHECK(uses_left>=0));
+ CREATE TABLE IF NOT EXISTS promo_codes(code_hash text PRIMARY KEY,item text NOT NULL,uses_left int NOT NULL CHECK(uses_left>=0),reusable boolean NOT NULL DEFAULT false);
+ ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS reusable boolean NOT NULL DEFAULT false;
  CREATE TABLE IF NOT EXISTS inventory(owner text REFERENCES players(id),item text NOT NULL,acquired timestamptz DEFAULT now(),PRIMARY KEY(owner,item));`
+const reactionPins={
+ 9:'pin_pososisticker',10:'pin_stickeranime',11:'pin_no_no_no',12:'pin_laugh',
+ 13:'pin_blushing',14:'pin_yui',15:'pin_no_no_no_cry'
+}
 function identify(m,token){
  if(!m.init||!token){
    if(typeof m.key!=='string'||!/^([a-f0-9]{64})$/.test(m.key))throw Error()
@@ -44,6 +49,14 @@ async function start(db,origin,token){
  ['f2d2764ed344954b4437bb4d589b78be82527f2eb3957d576c82196e1b67035b','skin_sf_2']
  ]
  for(const [hash,item] of promoCodes)await db.query('INSERT INTO promo_codes(code_hash,item,uses_left) VALUES($1,$2,1) ON CONFLICT(code_hash) DO NOTHING',[hash,item])
+ const reusableCodes=[
+ ['038d820577c93db5a01f38caa67b89acff730999a61f87b8c720926782c5a0ed','pin_no_no_no'],
+ ['54ad204305c026276d3d6907275cf2d8debd3ea1c0f09c0836b808258ec81e03','pin_laugh'],
+ ['93e611a125188a2d1fa100e6def38ff89d1a94a3af1b9623be894cd0708ce2e5','pin_blushing'],
+ ['7d54327817690d1cc4d6ce35f629b659a1b167a4fd8260d102f5c099742036b1','pin_yui'],
+ ['300879e685c6125f652d60081030d4f7dc4d16906a880cfa7634c4af7040c32d','pin_no_no_no_cry']
+ ]
+ for(const [hash,item] of reusableCodes)await db.query('INSERT INTO promo_codes(code_hash,item,uses_left,reusable) VALUES($1,$2,1,true) ON CONFLICT(code_hash) DO NOTHING',[hash,item])
  const server=createServer((req,res)=>{
    res.setHeader('Referrer-Policy','no-referrer')
    if(req.url==='/health')return db.query('SELECT 1').then(()=>res.end('ok')).catch(()=>{res.writeHead(503);res.end()})
@@ -151,19 +164,26 @@ async function start(db,origin,token){
  async function handle(ws,m){
    const {id,verified}=ws.user
    if(m.type==='REDEEM'){
+     if(!verified)return send(ws,{type:'REDEEM',ok:false,text:'Коды доступны только в Telegram.'})
      const code=typeof m.code==='string'?m.code.trim().toUpperCase():''
      if(!/^[A-F0-9]{12}$/.test(code))return send(ws,{type:'REDEEM',ok:false,text:'Проверь формат кода.'})
      const hash=createHash('sha256').update(code).digest('hex')
-     const result=await db.query(`WITH used AS (
-       UPDATE promo_codes SET uses_left=uses_left-1
-       WHERE code_hash=$1 AND uses_left>0
-       AND NOT EXISTS(SELECT 1 FROM inventory WHERE owner=$2 AND item=(SELECT item FROM promo_codes WHERE code_hash=$1))
-       RETURNING item)
-       INSERT INTO inventory(owner,item) SELECT $2,item FROM used
+     const result=await db.query(`WITH candidate AS (
+       SELECT item,reusable FROM promo_codes WHERE code_hash=$1 AND (reusable OR uses_left>0)),
+       used AS (
+         UPDATE promo_codes p SET uses_left=p.uses_left-1 FROM candidate c
+         WHERE p.code_hash=$1 AND NOT c.reusable AND p.uses_left>0
+         AND NOT EXISTS(SELECT 1 FROM inventory WHERE owner=$2 AND item=p.item)
+         RETURNING p.item),
+       award AS (
+         SELECT item FROM candidate WHERE reusable
+         AND NOT EXISTS(SELECT 1 FROM inventory WHERE owner=$2 AND item=candidate.item)
+         UNION ALL SELECT item FROM used)
+       INSERT INTO inventory(owner,item) SELECT $2,item FROM award
        ON CONFLICT(owner,item) DO NOTHING RETURNING item`,[hash,id])
      if(!result.rows.length){
        const already=await db.query('SELECT 1 FROM inventory WHERE owner=$1 AND item=(SELECT item FROM promo_codes WHERE code_hash=$2)',[id,hash])
-       return send(ws,{type:'REDEEM',ok:false,text:already.rows.length?'Этот пин уже в инвентаре.':'Код недействителен или уже использован.'})
+       return send(ws,{type:'REDEEM',ok:false,text:already.rows.length?'Этот предмет уже в инвентаре.':'Код недействителен или уже использован.'})
      }
      await profile(ws)
      return send(ws,{type:'REDEEM',ok:true,item:result.rows[0].item,text:result.rows[0].item.startsWith('skin_')?'Скин Shadow Fiend добавлен в инвентарь!':'Пин добавлен в инвентарь!'})
@@ -217,11 +237,12 @@ async function start(db,origin,token){
      }
    }else{
      if(m.type==='FACE'){
-       if(!Number.isInteger(m.id)||m.id<0||m.id>10||Date.now()<ws.nextFace)return
+       if(!Number.isInteger(m.id)||m.id<0||m.id>15||Date.now()<ws.nextFace)return
        ws.nextFace=Date.now()+3000
        const recipient=online.get(side==='w'?r.b:r.w)
        if(m.id<9)return send(recipient,{type:'FACE',id:m.id})
-       const item=m.id===9?'pin_pososisticker':'pin_stickeranime'
+       const item=reactionPins[m.id]
+       if(!item)return
        if(!(await db.query('SELECT 1 FROM inventory WHERE owner=$1 AND item=$2',[id,item])).rows.length)return
        if(recipient)send(recipient,{type:'FACE',id:m.id,item})
      }
