@@ -14,7 +14,11 @@ const queryText=`CREATE TABLE IF NOT EXISTS players(
  CREATE INDEX IF NOT EXISTS blacks ON games(b,played DESC);
  CREATE TABLE IF NOT EXISTS promo_codes(code_hash text PRIMARY KEY,item text NOT NULL,uses_left int NOT NULL CHECK(uses_left>=0),reusable boolean NOT NULL DEFAULT false);
  ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS reusable boolean NOT NULL DEFAULT false;
- CREATE TABLE IF NOT EXISTS inventory(owner text REFERENCES players(id),item text NOT NULL,acquired timestamptz DEFAULT now(),PRIMARY KEY(owner,item));`
+ CREATE TABLE IF NOT EXISTS inventory(owner text REFERENCES players(id),item text NOT NULL,acquired timestamptz DEFAULT now(),PRIMARY KEY(owner,item));
+ CREATE TABLE IF NOT EXISTS skin_choices(
+   owner text REFERENCES players(id), hero text NOT NULL, item text,
+   PRIMARY KEY(owner,hero), FOREIGN KEY(owner,item) REFERENCES inventory(owner,item));`
+const skinHeroes={skin_sf_1:'SF',skin_sf_2:'SF',skin_invoker_herobrine:'INV'}
 const reactionPins={
  9:'pin_pososisticker',10:'pin_stickeranime',11:'pin_no_no_no',12:'pin_laugh',
  13:'pin_blushing',14:'pin_yui',15:'pin_no_no_no_cry',
@@ -98,8 +102,16 @@ async function start(db,origin,token){
      WHERE w=$1 OR b=$1 ORDER BY played DESC LIMIT 15`,[id])).rows
    const top=(await db.query("SELECT name,mmr FROM players WHERE id LIKE 'tg%' AND EXISTS(SELECT 1 FROM games WHERE rated AND (w=players.id OR b=players.id)) ORDER BY mmr DESC LIMIT 10")).rows
    const inventory=(await db.query('SELECT item FROM inventory WHERE owner=$1 ORDER BY item',[id])).rows.map(x=>x.item)
+   const choices=(await db.query('SELECT hero,item FROM skin_choices WHERE owner=$1',[id])).rows
+   const equipped=Object.fromEntries(choices.map(({hero,item})=>[hero,item]))
+   // A missing choice preserves the old automatic skin. An explicit NULL means default.
+   for(const item of inventory){
+     const hero=skinHeroes[item]
+     if(hero && !Object.hasOwn(equipped,hero))equipped[hero]=item
+   }
+   ws.equipped=equipped
    const friends=(await db.query('SELECT p.name,md5(owner || friend) AS ref FROM contacts JOIN players p ON p.id=friend WHERE owner=$1 ORDER BY p.name',[id])).rows
-   send(ws,{type:'PROFILE',player,verified,history,top,friends,inventory})
+   send(ws,{type:'PROFILE',player,verified,history,top,friends,inventory,equipped})
  }
  function detach(r){
    rooms.delete(r.code)
@@ -125,18 +137,8 @@ async function start(db,origin,token){
    }catch{console.error('Result write failed, retrying');setTimeout(()=>save(r),5000)}
    finally{r.saving=false}
  }
- async function sync(r,only){
+ function sync(r,only){
    const view=r.game?.snapshot()
-   const frames={}, herobrine={}
-   for(const side of ['w','b']){
-     const owner=online.get(r[side])?.user?.id
-     if(owner){
-       const skins=(await db.query("SELECT item FROM inventory WHERE owner=$1 AND item IN('skin_sf_1','skin_sf_2','skin_invoker_herobrine') ORDER BY item",[owner])).rows.map(row=>row.item)
-       herobrine[side]=skins.includes('skin_invoker_herobrine')
-       const item=skins.find(key=>key.startsWith('skin_sf_'))
-       frames[side]=item==='skin_sf_1'?'gold':item==='skin_sf_2'?'red':null
-     }
-   }
    for(const side of ['w','b']){
      if(only && only!==side)continue
      const ws=online.get(r[side])
@@ -145,10 +147,10 @@ async function start(db,origin,token){
      let visible=view
      if(view){
        const board=view.state.board.map(row=>row.map(p=>{
-         if(!p || p.color===side)return p
-         if(p.invis>0)return null
-         if(p.heroKey==='INV'&&herobrine[p.color])return {...p,herobrine:true}
-         if(p.type==='H'&&p.heroKey==='SF'&&frames[p.color])return {...p,skinFrame:frames[p.color]}
+         if(!p)return p
+         if(p.color!==side && p.invis>0)return null
+         if(p.type==='H' && r.skins[p.color])p={...p,skin:r.skins[p.color]}
+         if(p.color===side)return p
          if(p.heroKey==='HW'){
            const {shot,...publicHero}=p
            return publicHero
@@ -169,13 +171,34 @@ async function start(db,origin,token){
  function create(w,format,b=null){
    let code
    do{code=randomBytes(4).toString('hex').toUpperCase()}while(rooms.has(code))
-   const r={w,b,format,code,id:randomUUID(),rated:!!b,ban:null,picks:{},deadline:Date.now()+(b?90000:600000)}
+   const r={w,b,format,code,id:randomUUID(),rated:!!b,ban:null,picks:{},skins:{},deadline:Date.now()+(b?90000:600000)}
    rooms.set(code,r);active.set(w,r)
    if(b)active.set(b,r)
    sync(r)
  }
  async function handle(ws,m){
    const {id,verified}=ws.user
+   if(m.type==='EQUIP_SKIN'){
+     const reject=text=>send(ws,{type:'EQUIP_SKIN',ok:false,text})
+     if(typeof m.item!=='string'||!Object.hasOwn(skinHeroes,m.item)||typeof m.equip!=='boolean')
+       return reject('Выбери скин из инвентаря.')
+     const hero=skinHeroes[m.item]
+     if(!ws.equipped || ws.savingSkin)return reject('Дождись обновления инвентаря.')
+     if(!m.equip && ws.equipped[hero]!==m.item)return reject('Этот скин уже снят.')
+     ws.savingSkin=true
+     try{
+       const {rows}=await db.query(`INSERT INTO skin_choices(owner,hero,item)
+         SELECT owner,$2,CASE WHEN $4::boolean THEN item END FROM inventory
+         WHERE owner=$1 AND item=$3
+         ON CONFLICT(owner,hero) DO UPDATE SET item=excluded.item RETURNING item`,
+         [id,hero,m.item,m.equip])
+       if(!rows.length)return reject('Этого скина нет в инвентаре.')
+       ws.equipped[hero]=rows[0].item
+       return send(ws,{type:'EQUIP_SKIN',ok:true,hero,item:rows[0].item})
+     }catch{
+       return reject('Не удалось сохранить скин. Попробуй ещё раз.')
+     }finally{ws.savingSkin=false}
+   }
    if(m.type==='REDEEM'){
      if(!verified)return send(ws,{type:'REDEEM',ok:false,text:'Коды доступны только в Telegram.'})
      const code=typeof m.code==='string'?m.code.trim().toUpperCase():''
@@ -246,6 +269,7 @@ async function start(db,origin,token){
        if(side==='b'&&m.type==='BAN'&&(m.key===''||valid(m.key)))r.ban=m.key
      }else if(m.type==='PICK'&&valid(m.hero)&&m.hero!==r.ban&&(r.format!=='T'||['SF','WK'].includes(m.hero))){
        r.picks[side]=m.hero
+       r.skins[side]=ws.equipped?.[m.hero]||null
        if(r.picks.w&&r.picks.b)r.game=engine(r.format,r.picks,r.ban)
      }
    }else{

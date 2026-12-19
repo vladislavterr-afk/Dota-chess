@@ -352,10 +352,26 @@ summary{cursor:pointer;color:#dae4f6}
 #networks summary { color:#ffd183;font-size:16px;font-weight:800 }
 #networks[open] summary { display:block;padding:4px 0 8px; }
 #bubble video,#bubble img { width:84px;height:84px;object-fit:contain;display:block; }
+#redeemStatus:not(:empty) { margin-top:8px;color:#c5dcfa }
+#inventoryItems { display:grid;gap:7px;margin-top:10px }
+#inventoryItems h3 { display:flex;align-items:center;gap:7px;margin:5px 0 1px;color:#eef3fc;font-size:14px }
+#inventoryItems h3 small { color:#a5b4ca;font-weight:500 }
+.inventory-item { background:#101620;border:1px solid #323d4d;border-radius:10px;padding:9px;min-width:0;overflow-wrap:anywhere }
+.inventory-item strong { display:block;color:#edf2fa;font-size:13px;line-height:1.3 }
+.inventory-item .rarity { display:block;margin-top:4px;color:#b3bfd1;font-size:11px;font-weight:600 }
+.inventory-item .unique { color:#ffcf72 }
+.inventory-item img,.inventory-item video { width:54px;height:54px;object-fit:contain;border-radius:8px;display:block;background:#0b1018 }
+.skin-item { display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px }
+.skin-item.equipped { border-color:#347765;background:#112521 }
+.skin-item .btn { width:auto;padding:7px 10px;font-size:13px }
+.skin-item .worn { color:#7ee4bd;font-size:11px;font-weight:600 }
+.pin-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:6px }
+.pin-grid .inventory-item { text-align:center;padding:9px 4px }
+.pin-grid .inventory-item strong { font-size:12px }
+.pin-grid img,.pin-grid video { margin:0 auto 7px }
 .dev-gold { border:2px solid #ffd15e!important;box-shadow:0 0 6px #ffd15e,0 0 14px #d68a24!important }
 .dev-red { border:2px solid #ff5964!important;box-shadow:0 0 6px #ff5964,0 0 14px #af1738!important }
 .skin-stars { position:absolute;inset:3px;color:#ffd15e;font-size:clamp(7px,2vw,11px);display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none;z-index:4;text-shadow:0 0 3px #000 }
-.skin-stars.red { color:#ff5964 }
 .dev-pin { border-radius:10px;padding:2px;position:relative }
 .dev-pin::after { content:'✦';position:absolute;right:-7px;top:-8px;color:#ffd15e;text-shadow:0 0 5px currentColor;font-size:17px }
 .dev-pin.dev-red::after { color:#ff5964 }
@@ -438,12 +454,12 @@ summary{cursor:pointer;color:#dae4f6}
     <div id="pick-turn-label" style="font-size:13px; font-weight:700; text-align:center; color:#58a6ff;">Выбери своего героя:</div>
     <div class="hero-grid">
       <div class="hero-card" id="card-INV" onclick="pickHero('INV')">
-        <img data-asset="invoker.gif" alt="Invoker">
+        <img data-asset="invoker.gif" data-hero="INV" alt="Invoker">
         <div class="name">Invoker</div>
         <div class="sub">900 HP | Q/W/E</div>
       </div>
       <div class="hero-card" id="card-SF" onclick="pickHero('SF')">
-        <img data-asset="sf_icon.gif" alt="SF">
+        <img data-asset="sf_icon.gif" data-hero="SF" alt="SF">
         <div class="name">Shadow Fiend</div>
         <div class="sub">1000 HP | 230 ATK</div>
       </div>
@@ -585,9 +601,35 @@ document.addEventListener?.('error', event => {
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(icon);
 }, true);
 
+const skinCatalog={
+  skin_invoker_herobrine:{hero:'INV',name:'Invoker · Herobrine',file:'skin_invoker_herobrine.jpg'},
+  skin_sf_1:{hero:'SF',name:'Shadow Fiend',file:'skin_shadow_fiend_rare.gif'},
+  skin_sf_2:{hero:'SF',name:'Shadow Fiend',file:'skin_shadow_fiend_rare.gif'}
+};
+const rarityLabels={common:'Обычный',unique:'Уникальный'};
+const itemStyles={
+  skin_sf_1:{rarity:'unique',frame:'dev-gold'},
+  skin_sf_2:{rarity:'unique',frame:'dev-red'},
+  pin_pososisticker:{rarity:'unique',frame:'dev-gold'},
+  pin_stickeranime:{rarity:'unique',frame:'dev-red'}
+};
+const commonStyle={rarity:'common',frame:''};
+function itemStyle(item){
+  return itemStyles[item] || commonStyle;
+}
+let equippedSkins={}, savingSkin=false;
+function heroSkin(p){
+  if(mode==='online')return p.skin;
+  if(mode==='hotseat'||p.color===mySide)return equippedSkins[p.heroKey];
+}
+function heroPortrait(p){
+  return skinCatalog[heroSkin(p)]?.file || HERO_BASE[p.heroKey].file;
+}
 function applyStaticAssets() {
   document.querySelectorAll("img[data-asset]").forEach(img => {
-    img.src = assetUrl(img.getAttribute("data-asset"));
+    const item=equippedSkins[img.dataset.hero];
+    img.src=assetUrl(skinCatalog[item]?.file || img.dataset.asset);
+    if(img.dataset.hero)img.className=itemStyle(item).frame;
   });
 }
 applyStaticAssets();
@@ -616,7 +658,6 @@ const FILES = {
   BLAST: "skeleton_king_hellfire_blast.png",
   REBIRTH: "skeleton_king_reincarnation.png"
 };
-const SF_SKIN_FILE = "skin_shadow_fiend_rare.gif";
 
 const HERO_BASE = {
   HW: {name:"Hoodwink", hp:750, mana:325, regen:30, atk:180, file:FILES.HW},
@@ -753,6 +794,10 @@ function connect(){
  }
  socket.onclose=e=>{
    connected=false
+   if(savingSkin){
+     savingSkin=false
+     el('redeemStatus').textContent='Связь прервалась. Проверь скин после подключения.'
+   }
    if(mode!=='online'||state?.winner)return
    if(e.code===4001)return statusLine('Игра открыта в другом окне')
    if(e.code===4003)return statusLine('Ошибка входа. Открой игру заново через Telegram')
@@ -761,6 +806,18 @@ function connect(){
  }
  socket.onmessage=e=>{
    const m=JSON.parse(e.data)
+   if(m.type==='EQUIP_SKIN'){
+     savingSkin=false
+     if(m.ok){
+       equippedSkins[m.hero]=m.item
+       applyStaticAssets()
+     }
+     el('redeemStatus').textContent=m.ok
+       ? HERO_BASE[m.hero].name+(m.item?' · Скин надет':' · Стандартная модель')
+       : m.text
+     renderInventory()
+     return
+   }
    if(m.type==='REDEEM'){
      el('redeemStatus').textContent=m.text;
      return;
@@ -769,7 +826,8 @@ function connect(){
      connected=true;retry=1000;verified=m.verified
      el('account').textContent=m.player.name+(verified?' · '+m.player.mmr+' MMR':' · без рейтинга')
      el('recent').textContent=m.history.map(g=>new Date(g.played).toLocaleDateString('ru-RU')+' · '+formats[g.mode].name+' · '+g.name+' · '+(g.won?'Победа':'Поражение')+(g.rated?(g.won?' +25':' −25'):'')).join('\n')||'Пока нет партий'
-     inventory=m.inventory||[]; renderInventory(); renderReactionPins(); contacts=m.friends
+     inventory=m.inventory||[]; equippedSkins=m.equipped||{}
+     applyStaticAssets(); renderInventory(); renderReactionPins(); contacts=m.friends
      contactList('friends',contacts,'Удалить · ','REMOVE')
      if(!contacts.length)el('friends').textContent='Добавляй соперников из истории партий.'
      const history=el('recent').textContent
@@ -1085,11 +1143,6 @@ function getIceWallCells(hr, hc, direction) {
   }
   return cells;
 }
-function heroPortrait(p,viewer){
-  if(p.heroKey==='INV' && (p.herobrine || (p.color===viewer && inventory.includes('skin_invoker_herobrine'))))
-    return 'skin_invoker_herobrine.jpg';
-  return HERO_BASE[p.heroKey].file;
-}
 
 function renderAll() {
   if (!state) return;
@@ -1178,7 +1231,7 @@ function renderAll() {
         if (!isHiddenInvis) {
           if (p.type === "H") {
             const img = document.createElement("img");
-            img.src = assetUrl(heroPortrait(p,viewer));
+            img.src = assetUrl(heroPortrait(p));
             img.onerror = () => {
               if (p.heroKey === "INV" && !img.dataset.fallbackTried) {
                 img.dataset.fallbackTried = "1";
@@ -1199,9 +1252,13 @@ function renderAll() {
               img.classList.add("piece-hit-anim");
             }
             cell.appendChild(img);
-            if(p.heroKey==='SF'){
-              const frame=p.skinFrame || (p.color===viewer?(inventory.includes('skin_sf_1')?'gold':inventory.includes('skin_sf_2')?'red':null):null);
-              if(frame){img.src=assetUrl(SF_SKIN_FILE);img.classList.add('dev-'+frame);const stars=document.createElement('span');stars.className='skin-stars '+frame;stars.textContent='✦ ✦ ✦';cell.appendChild(stars)}
+            const {frame}=itemStyle(heroSkin(p));
+            if(frame){
+              img.classList.add(frame);
+              const stars=document.createElement('span');
+              stars.className='skin-stars';
+              stars.textContent='✦ ✦ ✦';
+              cell.appendChild(stars);
             }
           } else {
             const span = document.createElement("span");
@@ -1263,11 +1320,10 @@ function renderHud(elId, side, viewer) {
   const hiddenMana=side!==viewer;
   const mp = side!==viewer && h.ward ? h.mana+h.ward : h.mana;
   const mpPct = isHidden ? 100 : Math.max(0, (mp / h.maxMana) * 100);
-  const skinFrame=h.heroKey==='SF'&&(h.skinFrame||(side===viewer?(inventory.includes('skin_sf_1')?'gold':inventory.includes('skin_sf_2')?'red':null):null));
 
   el.innerHTML = `
     <div class="hud-side">
-      <img src="${assetUrl(skinFrame?SF_SKIN_FILE:heroPortrait(h,viewer))}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}">
+      <img src="${assetUrl(heroPortrait(h))}" class="${itemStyle(heroSkin(h)).frame}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}">
       <div>
         <div style="font-weight:700;">${side === "w" ? "⚪" : "⚫"} ${HERO_BASE[h.heroKey].name} ${h.invis > 0 ? "(👻 " + h.invis + " х.)" : ""}</div>
         <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : attackPower(h)}${h.rage ? " · Rage ×"+h.rage : ""}${h.rot ? " · Rot ×"+h.rot : ""}${h.scurry ? " · Scurry ×"+h.scurry : ""}${h.shot ? " · 🎯 "+h.shot : ""}${h.noMana ? " · Без регена ×"+h.noMana : ""}</div>
@@ -2444,24 +2500,69 @@ function createPinMedia(item,className='',cssText=''){
  media.className=className;media.style.cssText=cssText;
  return media;
 }
-function developerFrame(item){
- if(item==='pin_pososisticker'||item==='skin_sf_1')return 'dev-gold';
- if(item==='pin_stickeranime'||item==='skin_sf_2')return 'dev-red';
- return '';
+function changeSkin(item,equip){
+ if(savingSkin||busy)return;
+ if(!sendNetMsg({type:'EQUIP_SKIN',item,equip})){
+   el('redeemStatus').textContent='Нет связи с сервером. Попробуй после подключения.';
+   return;
+ }
+ savingSkin=true;
+ el('redeemStatus').textContent='Сохраняем выбор…';
+ el('inventoryItems').querySelectorAll('button').forEach(button=>button.disabled=true);
+}
+function inventoryHeading(title,count){
+ const heading=document.createElement('h3'), total=document.createElement('small');
+ total.textContent=count;
+ heading.append(title,total);
+ return heading;
+}
+function inventoryItem(item){
+ const skin=skinCatalog[item], {frame,rarity}=itemStyle(item);
+ const entry=document.createElement('div');
+ entry.className='inventory-item';
+ const media=skin?document.createElement('img'):createPinMedia(item);
+ if(skin)media.src=assetUrl(skin.file);
+ media.className=frame;
+ const info=document.createElement('div'), title=document.createElement('strong'), tag=document.createElement('span');
+ title.textContent=skin?skin.name:pinLabels[item];
+ tag.className='rarity '+rarity;
+ tag.textContent=(rarity==='unique'?'✦ ':'')+rarityLabels[rarity];
+ info.append(title,tag);
+ entry.append(media,info);
+ if(skin){
+   const worn=equippedSkins[skin.hero]===item;
+   entry.classList.add('skin-item');
+   if(worn){
+     entry.classList.add('equipped');
+     const status=document.createElement('div');
+     status.className='worn';
+     status.textContent='✓ Надет';
+     info.append(status);
+   }
+   const button=document.createElement('button');
+   button.type='button';
+   button.className=worn?'btn':'btn btn-green';
+   button.textContent=worn?'Снять':'Надеть';
+   button.setAttribute('aria-label',button.textContent+' '+skin.name);
+   button.disabled=savingSkin||busy;
+   button.onclick=()=>changeSkin(item,!worn);
+   entry.append(button);
+ }
+ return entry;
 }
 function renderInventory(){
- const box=el('inventoryItems');if(!box)return;
+ const box=el('inventoryItems');
  box.replaceChildren();
- for(const item of inventory.filter(x=>pinFiles[x]||x.startsWith('skin_sf_')||x==='skin_invoker_herobrine')){
-   const invoker=item==='skin_invoker_herobrine';
-   const isSkin=invoker||item.startsWith('skin_sf_');
-   const frame=developerFrame(item);
-   const media=isSkin?document.createElement('img'):createPinMedia(item);
-   if(isSkin)media.src=assetUrl(invoker?'skin_invoker_herobrine.jpg':SF_SKIN_FILE);
-   media.className=frame;media.style.cssText='width:64px;height:64px;object-fit:contain;border-radius:8px;background:#111';
-   const label=document.createElement('span');const name=invoker?'Invoker · Herobrine':isSkin?'Shadow Fiend · уникальный скин':pinLabels[item];
-   label.textContent=frame?'✦ '+name+' ✦':name;
-   const row=document.createElement('div');row.className='row';row.style.cssText='display:flex;align-items:center;gap:8px';row.append(media,label);box.append(row);
+ const skins=inventory.filter(item=>Object.hasOwn(skinCatalog,item));
+ const pins=inventory.filter(item=>Object.hasOwn(pinFiles,item));
+ if(skins.length){
+   box.append(inventoryHeading('Скины',skins.length),...skins.map(inventoryItem));
+ }
+ if(pins.length){
+   const grid=document.createElement('div');
+   grid.className='pin-grid';
+   grid.append(...pins.map(inventoryItem));
+   box.append(inventoryHeading('Пины',pins.length),grid);
  }
  if(!box.childNodes.length)box.textContent='Введи код в Telegram, чтобы получить пин или скин.';
 }
@@ -2513,7 +2614,7 @@ function renderReactionPins(){
   if(!inventory.includes(item))continue;
   const button=document.createElement('button');button.type='button';button.className='pin-option';button.dataset.pin=item;
   button.setAttribute('aria-label',pinLabels[item]+' отправить');
-  const media=createPinMedia(item,'dev-pin '+developerFrame(item),'width:42px;height:42px;object-fit:contain');
+  const media=createPinMedia(item,'dev-pin '+itemStyle(item).frame,'width:42px;height:42px;object-fit:contain');
   button.title=pinLabels[item];button.append(media);button.onclick=()=>react(mySide,id);list.appendChild(button);
  }
 }
