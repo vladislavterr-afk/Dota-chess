@@ -4,6 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Dota Chess Mini App</title>
+<script>
+// Capture launch data before the SDK can change the URL fragment.
+const telegramLaunch = (() => {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const signedData = params.get('tgWebAppData');
+  return {
+    inTelegram: signedData !== null || params.has('tgWebAppPlatform') || params.has('tgWebAppVersion'),
+    initData: () => signedData || window.Telegram?.WebApp?.initData || ''
+  };
+})();
+</script>
 <script src="https://telegram.org/js/telegram-web-app.js" async></script>
 
 <style>
@@ -729,6 +740,7 @@ function contactList(target,items,label,type){
 let contacts=[]
 function connect(){
  if(!endpoint){statusLine('Онлайн доступен на игровом сервере');return}
+ const init=telegramLaunch.initData()
  socket=new WebSocket(endpoint)
  socket.onopen=()=>{
    let key;
@@ -737,7 +749,7 @@ function connect(){
      key=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
      try{localStorage.setItem('dc.key',key)}catch{}
    }
-   socket.send(JSON.stringify({type:'LOGIN',init:window.Telegram?.WebApp?.initData||'',key}))
+   socket.send(JSON.stringify({type:'LOGIN',init,key}))
  }
  socket.onclose=e=>{
    connected=false
@@ -764,7 +776,12 @@ function connect(){
      contactList('recent',m.history,'+ В друзья · ','ADD')
      el('recent').prepend(history+'\n')
      el('leaders').textContent=m.top.map((p,i)=>(i+1)+'. '+p.name+' · '+p.mmr).join('\n')||'Пока нет рейтинговых партий'
-     if(!state)statusLine(verified?'Telegram подключён':'Для рейтинга открой игру в Telegram')
+     if(!state){
+       if(verified)statusLine('Telegram подключён')
+       else if(init)statusLine('На сервере отключён вход через Telegram. Доступен только гостевой режим.')
+       else if(telegramLaunch.inTelegram)statusLine('Гостевой вход. Telegram не передал данные аккаунта. Закрой игру и нажми «Играть» в чате @mobachessbot.')
+       else statusLine('Для рейтинга открой игру в Telegram')
+     }
      if(queued)sendNetMsg({type:'QUEUE'})
      return
    }
@@ -2592,9 +2609,7 @@ for(const [k,f] of Object.entries(formats)){
  btn.onclick=()=>choose(k);el('formats').appendChild(btn);
 }
 function refreshBotLink(){
-  const app=window.Telegram?.WebApp;
-  const launched=app?.initData || new URLSearchParams(location.hash.slice(1)).has('tgWebAppData');
-  el('botLink').classList.toggle('hidden',!!launched);
+  el('botLink').classList.toggle('hidden',!!telegramLaunch.initData());
 }
 refreshBotLink();
 window.addEventListener('load',refreshBotLink);
