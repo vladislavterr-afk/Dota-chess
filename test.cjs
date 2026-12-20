@@ -100,19 +100,28 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  const visible=(await enemy.read('ROOM')).state
  assert.equal(visible.turn,'b')
  assert.equal(visible.revision,1)
- assert.equal(visible.board[5][4].mana,160)
+ assert.equal(visible.board[5][4].mana,undefined)
  assert.equal(visible.board[5][4].ward,undefined)
  assert.equal(visible.board[5][4].counterUsed,undefined)
  assert.doesNotMatch(JSON.stringify(visible),/COUNTER|Counterspell/)
  enemy.send({type:'ACTION',revision:1,payload:{type:'INSTANT',skill:'AIM'}})
- const aim=(await enemy.read('ROOM')).state
+ const aimed=await enemy.read('ROOM')
+ const aim=aimed.state
+ assert.equal(aimed.voice.event,'aim')
+ assert.doesNotMatch(aim.log,/Sharpshooter/)
  assert.equal(aim.turn,'b')
  assert.equal(aim.board[0][4].shot,180)
  assert.equal(aim.board[0][4].mana,200)
  enemy.send({type:'ACTION',revision:aim.revision,payload:{type:'MOVE',r1:1,c1:0,r2:2,c2:0}})
  assert.equal((await enemy.read('ROOM')).state.turn,'w')
- await mage.read('ROOM');await mage.read('ROOM')
- const next=(await mage.read('ROOM')).state
+ await mage.read('ROOM') // Blink
+ const afterMove=await mage.read('ROOM')
+ const next=afterMove.state
+ assert.equal(next.turn,'w')
+ assert.equal(next.revision,3)
+ assert.equal(afterMove.voice,undefined)
+ assert.equal(next.board[0][4].shot,undefined)
+ assert.equal(next.board[0][4].mana,undefined)
  mage.send({type:'ACTION',revision:next.revision,payload:{type:'MOVE',r1:6,c1:0,r2:5,c2:0}})
  assert.equal((await enemy.read('ROOM')).state.board[0][4].shot,230)
 })

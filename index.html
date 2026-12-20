@@ -1985,7 +1985,8 @@ function paySkill(h,id){
   const sp=HERO_SKILLS[h.heroKey].find(s=>s.id===id);
   h.mana-=sp.mana;
   if(sp.cd) h.cds[id]=sp.cd;
-  state.log=sp.name+'!';
+  // The shared log is also sent on reconnect and during break offers.
+  if(id!=='AIM'||mode!=='server')state.log=sp.name+'!';
 }
 function applyDamage(r, c, dmg, srcName, source, reflected=false) {
   const t = state.board[r][c];
