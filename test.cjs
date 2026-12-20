@@ -140,6 +140,37 @@ function duel(w='LS',b='PUDGE'){
  const instant=(skill,legal)=>play({type:'INSTANT',skill},legal)
  return {g,board,move,cast,instant}
 }
+test('Shadow Fiend starts at 280 attack and still gains 25 per soul',()=>{
+ const {board,move}=duel('SF','WK')
+ const sf=board[7][4], rook=board[0][0]
+ board[6][4]=rook;board[0][0]=null
+ move(7,4,6,4)
+ assert.equal(rook.hp,20)
+ assert.equal(sf.atk,280)
+ move(1,0,2,0)
+ move(7,4,6,4)
+ assert.equal(sf.atk,305)
+})
+test('Requiem recharges on the third own turn and retains both damage tiers',()=>{
+ const {board,move,instant}=duel('SF','PUDGE')
+ const sf=board[7][4], near=board[0][4], far=board[0][0]
+ board[6][4]=near;board[0][4]=null
+ board[5][4]=far;board[0][0]=null
+ instant('REQUIEM')
+ assert.equal(sf.mana,150)
+ assert.equal(sf.cds.s2,3)
+ assert.equal(near.hp,750)
+ assert.equal(near.stunned,1)
+ assert.equal(far.hp,220)
+ for(let i=0;i<3;i++){
+   move(1,i,2,i)
+   assert.equal(sf.cds.s2,2-i)
+   instant('REQUIEM',i===2)
+   if(i<2)move(6,i,5,i)
+ }
+ assert.equal(near.hp,600)
+ assert.equal(far.hp,140)
+})
 test('Infest follows the host, sacrifices it on exit and penalizes delay',()=>{
  for(const exit of [true,false]){
    const {g,board,move,cast,instant}=duel()
@@ -187,6 +218,81 @@ test('Rage grants two actions with extra mobility and damage, skips three mana t
    assert.equal(hero.mana,i===3?160:135)
    if(i<3)move(6,i,5,i)
  }
+})
+test('Rage allows all eight L-shaped attacks and heals on capture',()=>{
+ for(const [dr,dc] of [[-2,-1],[-2,1],[2,-1],[2,1],[-1,-2],[-1,2],[1,-2],[1,2]]){
+   const {board,move,instant}=duel()
+   const hero=board[7][4], queen=board[0][3]
+   hero.hp=400
+   board[4][4]=hero;board[7][4]=null
+   const r=4+dr,c=4+dc
+   board[r][c]=queen;board[0][3]=null
+   move(4,4,r,c,false)
+   instant('RAGE')
+   move(4,4,r,c)
+   assert.equal(queen.hp,400-455)
+   assert.equal(board[r][c],hero)
+   assert.equal(hero.hp,466)
+ }
+})
+test('Rage respects blockers and disarm and never grants a straight or diagonal ranged attack',()=>{
+ const {board,move,instant}=duel()
+ const hero=board[7][4], victim=board[0][4]
+ hero.hp=400
+ board[5][3]=victim;board[0][4]=null
+ board[5][4]=board[1][4];board[1][4]=null
+ board[5][2]=board[1][2];board[1][2]=null
+ instant('RAGE')
+ move(7,4,5,3,false)
+ board[6][3]=null
+ move(7,4,5,4,false)
+ move(7,4,5,2,false)
+ hero.disarmed=1
+ move(7,4,5,3,false)
+ hero.disarmed=0
+ move(7,4,5,3)
+ assert.equal(hero.hp,400)
+ assert.equal(victim.hp,445)
+ assert.equal(board[7][4],hero)
+ move(1,0,2,0)
+ move(6,7,5,7)
+ move(1,1,2,1)
+ move(7,4,5,3,false)
+})
+test('Innate vampirism heals 10% of max HP even without Rage and never overheals',()=>{
+ for(const [before,after] of [[350,416],[650,660],[660,660]]){
+   const {g,board,move}=duel()
+   const hero=board[7][4]
+   hero.hp=before
+   board[6][4]=board[1][4];board[1][4]=null
+   move(7,4,6,4)
+   assert.equal(hero.hp,after)
+   assert.equal(hero.maxHp,660)
+   assert.equal(hero.mana,255)
+   if(before===after)assert.doesNotMatch(g.state.log,/Вампиризм/)
+   else assert.ok(g.state.log.includes('+'+(after-before)+' HP'))
+ }
+})
+test('Vampirism ignores allied captures and Reincarnation, then heals on a hero kill',()=>{
+ const {g,board,move}=duel('LS','WK')
+ const hero=board[7][4], king=board[0][4]
+ hero.hp=350
+ board[5][1]=board[1][1];board[1][1]=null
+ move(6,0,5,1)
+ assert.equal(hero.hp,350)
+ move(1,0,2,0)
+ king.turnCount=3;king.hp=100
+ board[6][4]=king;board[0][4]=null
+ move(7,4,6,4)
+ assert.equal(king.hp,400)
+ assert.equal(hero.hp,350)
+ move(1,2,2,2)
+ move(7,4,6,4)
+ assert.equal(hero.hp,350)
+ move(1,3,2,3)
+ move(7,4,6,4)
+ assert.equal(g.state.winner,'w')
+ assert.equal(hero.hp,416)
 })
 test('Hook respects blockers and range, pulls to adjacent diagonal and damages once',()=>{
  const {board,cast,instant,move}=duel('PUDGE','LS')
@@ -439,6 +545,8 @@ test('Scurry extends movement only for two turns and skips three mana ticks',()=
  assert.equal(hero.mana,210)
  board[3][4]=board[1][4];board[1][4]=null
  move(5,4,3,4,false)
+ board[3][3]=board[1][7];board[1][7]=null
+ move(5,4,3,3,false)
  move(5,4,3,5)
  for(let i=1;i<=3;i++){
    move(1,i,2,i)

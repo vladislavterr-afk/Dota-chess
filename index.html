@@ -296,6 +296,8 @@ const telegramLaunch = (() => {
   .skill-info { display: flex; flex-direction: column; overflow: hidden; }
   .skill-title { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .skill-meta { font-size: 10px; color: var(--muted); }
+  .passive-skill { font-size: 11px; color: #c9d1d9; text-align: center; }
+  .passive-skill strong { color: #ff9a97; }
   .room-code-box {
     font-size: 22px; font-weight: 800; letter-spacing: 3px; text-align: center;
     background: #0d1117; padding: 10px; border-radius: 8px; border: 1px dashed #58a6ff;
@@ -469,7 +471,7 @@ summary{cursor:pointer;color:#dae4f6}
       <div class="hero-card" id="card-SF" onclick="pickHero('SF')">
         <img data-asset="sf_icon.gif" data-hero="SF" alt="SF">
         <div class="name">Shadow Fiend</div>
-        <div class="sub">1000 HP | 230 ATK</div>
+        <div class="sub">1000 HP | 280 ATK</div>
       </div>
       <div class="hero-card" id="card-WK" onclick="pickHero('WK')">
         <img data-asset="skeleton_king (1).png" alt="WK">
@@ -757,7 +759,7 @@ const HERO_BASE = {
   PUDGE: {name:"Pudge", hp:900, mana:250, regen:30, atk:215, file:FILES.PUDGE},
   LS: {name:"Lifestealer", hp:660, mana:255, regen:25, atk:350, file:FILES.LS},
   INV: { name: "Invoker", hp: 900, mana: 350, regen: 40, atk: 180, file: FILES.INV },
-  SF:  { name: "Shadow Fiend", hp: 1000, mana: 300, regen: 30, atk: 230, file: FILES.SF },
+  SF:  { name: "Shadow Fiend", hp: 1000, mana: 300, regen: 30, atk: 280, file: FILES.SF },
   WK:  { name: "Wraith King", hp: 1050, mana: 250, regen: 30, atk: 205, file: FILES.WK }
 };
 
@@ -773,6 +775,8 @@ const PIECE_STATS = {
 // Permanent attack and mana growth per finishing blow.
 const FARM_BONUS = {P:[30,40], N:[40,60], B:[40,60], R:[55,80], Q:[70,100]};
 const RANKED_MINUTES = 20;
+const REQUIEM_CD = 3;
+const LS_HEAL_PERCENT = 10;
 const SHOT_BASE = 180;
 const SHOT_GAIN = 50;
 const SHOT_MAX = 450;
@@ -790,7 +794,7 @@ const HERO_SKILLS = {
   ],
   LS: [
     {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:125, cd:4, target:true, info:'Союзник в радиусе 2. Выйди на следующем ходу или потеряешь 220 HP. Фигура погибнет.'},
-    {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Ход сохраняется. 2 хода · шаг до 2 клеток, +30% атаки. Без регена маны 3 хода.'}
+    {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Без траты хода. На 2 хода — шаг до 2 клеток, атака буквой Г и +30% урона. Без регена маны 3 хода.'}
   ],
   PUDGE: [
     {id:'HOOK', name:'Meat Hook', icon:'pudge_meat_hook', mana:75, cd:2, target:true, info:'Тянет по прямой или диагонали до 3 клеток. 80 урона и стан на 1 ход.'},
@@ -1512,7 +1516,8 @@ function renderControls(viewer) {
         <img src="${assetUrl(FILES.REQUIEM)}">
         <div class="skill-info">
           <span class="skill-title">Requiem</span>
-          <span class="skill-meta">${cd2 > 0 ? "КД: " + cd2 + " х." : "150 MP | 150/80 ур."}</span>
+          <span class="skill-meta">${cd2 > 0 ? "КД: " + cd2 + " х." : "150 MP · КД " + REQUIEM_CD}</span>
+          <span class="skill-meta">150/80 ур.</span>
         </div>
       </button>
     `;
@@ -1559,6 +1564,9 @@ function renderControls(viewer) {
   }
   html += `</div>`;
 
+  if(h.heroKey==='LS' && !hObj.host){
+    html+=`<div class="passive-skill"><strong>Вампиризм</strong> · +${LS_HEAL_PERCENT}% от макс. HP за убийство</div>`;
+  }
   if(h.shot){
     const ready=canAct && !h.disarmed && getCastTargets('SHOOT').length>0;
     html+=`<button class="btn btn-primary" onclick="toggleCast('SHOOT')" ${ready?'':'disabled'}>
@@ -1876,6 +1884,7 @@ function getValidMoves(r1, c1) {
 
       const dr = r2 - r1, dc = c2 - c1;
       const ar = Math.abs(dr), ac = Math.abs(dc);
+      const knightStep = (ar === 1 && ac === 2) || (ar === 2 && ac === 1);
 
       if (p.type === "P") {
         const dir = p.color === "w" ? -1 : 1;
@@ -1887,10 +1896,11 @@ function getValidMoves(r1, c1) {
           moves.push({ r: r2, c: c2 });
         }
       } else if (p.type === "N") {
-        if ((ar === 1 && ac === 2) || (ar === 2 && ac === 1)) moves.push({ r: r2, c: c2 });
+        if (knightStep) moves.push({ r: r2, c: c2 });
       } else if (p.type === "H") {
         const distance=Math.max(ar,ac);
-        if (distance===1 || (distance===2 && (p.rage || p.scurry) && !target && stepBetween(r1,c1,r2,c2)))
+        const twoSteps=distance===2 && (p.rage || p.scurry) && (!target || (p.rage && knightStep));
+        if (distance===1 || (twoSteps && stepBetween(r1,c1,r2,c2)))
           moves.push({r:r2,c:c2});
       } else if (["R", "B", "Q"].includes(p.type)) {
         if (p.type === "R" && dr !== 0 && dc !== 0) continue;
@@ -2112,7 +2122,7 @@ function executeInstantSkill(skillId) {
   } else if (skillId === "REQUIEM") {
     const requiemCells = [];
     h.mana -= 150;
-    h.cds.s2 = 4;
+    h.cds.s2 = REQUIEM_CD;
     h.invis = 0;
     state.log = "🔥 Requiem of Souls!";
     for (let dr = -2; dr <= 2; dr++) {
@@ -2293,6 +2303,13 @@ function executeMove(r1, c1, r2, c2, farm=false) {
 
   if (target) {
     applyDamage(r2, c2, attackPower(attacker), "Атака", {r:r1,c:c1});
+    if(attacker.heroKey==='LS' && target.hp<=0){
+      const heal=Math.min(attacker.maxHp-attacker.hp,Math.round(attacker.maxHp*LS_HEAL_PERCENT/100));
+      if(heal>0){
+        attacker.hp+=heal;
+        state.log+=' Вампиризм +'+heal+' HP.';
+      }
+    }
     if(farm && target.hp<=0){
       const [baseAtk,mana]=FARM_BONUS[target.type];
       const atk=target.isForgeSpirit ? 0 : baseAtk;
