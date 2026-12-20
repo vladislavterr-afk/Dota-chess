@@ -72,7 +72,13 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  assert.equal(match.board[7][4].heroKey,'LS')
  assert.equal(match.board[0][4].heroKey,'PUDGE')
  w.send({type:'ACTION',revision:0,payload:{type:'CAST',skill:'INFEST',r:6,c:4}})
- assert.equal((await w.read('ROOM')).state.board[6][4].guest.heroKey,'LS')
+ const inside=(await w.read('ROOM')).state
+ assert.equal(inside.board[6][4].guest.heroKey,'LS')
+ assert.equal(inside.turn,'w')
+ w.send({type:'ACTION',revision:inside.revision,payload:{type:'MOVE',r1:6,c1:4,r2:4,c2:4}})
+ const moved=(await w.read('ROOM')).state
+ assert.equal(moved.board[4][4].guest.heroKey,'LS')
+ assert.equal(moved.turn,'b')
  k.send({type:'RESIGN'})
  const player=await w.read('PROFILE')
  assert.equal(player.player.mmr,1025)
@@ -181,11 +187,17 @@ test('Infest follows the host, sacrifices it on exit and penalizes delay',()=>{
    assert.equal(hero.mana,130)
    assert.equal(board[7][4],null)
    assert.equal(g.snapshot().state.board[6][2].guest,hero)
+   assert.equal(g.state.turn,'w')
+   assert.equal(hero.cds.INFEST,4)
+   assert.equal(board[6][2].infest,2)
+   move(6,2,5,2)
+   assert.equal(board[5][2].infest,1)
+   assert.equal(g.state.turn,'b')
    move(1,0,2,0)
    instant('RAGE',false)
    if(exit) instant('EXIT')
-   else move(6,2,4,2)
-   assert.equal(board[exit?6:4][2],hero)
+   else move(5,2,4,2)
+   assert.equal(board[exit?5:4][2],hero)
    assert.equal(hero.hp,exit?660:440)
    assert.equal(g.state.turn,'b')
  }
@@ -195,6 +207,7 @@ test('Destruction of the host releases the hero',()=>{
  const hero=board[7][4]
  board[5][3]=board[1][3];board[1][3]=null
  cast('INFEST',6,4)
+ move(6,0,5,0)
  move(5,3,6,4)
  assert.equal(board[6][4],hero)
  assert.equal(hero.hp,660)
@@ -407,6 +420,7 @@ test('Infest penalty can end the match and cannot be skipped by clock timeout',(
  const {g,board,move,cast}=duel()
  board[7][4].hp=220
  cast('INFEST',6,4)
+ move(6,0,5,0)
  move(1,0,2,0)
  g.state.time.w=0
  g.tick()

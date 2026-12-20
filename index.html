@@ -793,7 +793,7 @@ const HERO_SKILLS = {
     {id:'RECOVER', name:'Вернуть HP', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом: 4 хода. Верни 50% последнего урона. Ход сохраняется.'}
   ],
   LS: [
-    {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:125, cd:4, target:true, info:'Союзник в радиусе 2. Выйди на следующем ходу или потеряешь 220 HP. Фигура погибнет.'},
+    {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:125, cd:4, target:true, info:'Союзник в радиусе 2. Ход сохраняется. Выйди до конца следующего хода или потеряешь 220 HP.'},
     {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Без траты хода. На 2 хода — шаг до 2 клеток, атака буквой Г и +30% урона. Без регена маны 3 хода.'}
   ],
   PUDGE: [
@@ -1522,10 +1522,10 @@ function renderControls(viewer) {
       </button>
     `;
   } else if (hObj.host) {
-    html += `<button class="skill-btn" onclick="castInstant('EXIT')" ${isMyTurn()?'':'disabled'}>
+    html += `<button class="skill-btn" style="grid-column:1 / -1" onclick="castInstant('EXIT')" ${isMyTurn()?'':'disabled'}>
       <img src="${assetUrl('life_stealer_infest.png')}"><div class="skill-info">
       <span class="skill-title">Выйти · ${cellName(hObj.r,hObj.c)}</span>
-      <span class="skill-meta">Фигура погибнет. Пропуск выхода стоит 220 HP.</span></div></button>`;
+      <span class="skill-meta">${hObj.host.infest===2?'Можно походить и выйти на следующем ходу.':'Выйди сейчас или потеряешь 220 HP.'} При выходе фигура погибнет.</span></div></button>`;
   } else if (HERO_SKILLS[h.heroKey]) {
     for(const sp of HERO_SKILLS[h.heroKey]){
       if(sp.id==='SHOOT')continue;
@@ -2188,6 +2188,10 @@ function executeTargetSkill(skillId, r, c) {
     const host=state.board[r][c];
     host.guest=h;
     host.infest=2;
+    state.log+=' Ход сохраняется.';
+    selected=null;castSkill=null;
+    syncState();renderAll();
+    return;
   } else if(skillId==='HOOK'||skillId==='DISMEMBER'){
     const to=pullDestination(skillId,hr,hc,r,c);
     const hook=skillId==='HOOK';
