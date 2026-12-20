@@ -16,7 +16,7 @@
 | Shadow Fiend | `sf` | `raze`, `requiem` |
 | Wraith King | `wk` | `blast`, `rebirth` (при воскрешении) |
 | Lifestealer | `ls` | `infest`, `exit`, `rage` |
-| Pudge | `pudge` | `hook`, `rot` |
+| Pudge | `pudge` | `hook`, `rot`, `dismember` |
 | Anti-Mage | `am` | `mana_break`, `blink`, `counter`, `recover` |
 | Hoodwink | `hw` | `scurry`, `aim`, `shoot` |
 

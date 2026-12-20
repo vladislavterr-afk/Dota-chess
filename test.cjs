@@ -103,6 +103,7 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  assert.equal(visible.board[5][4].mana,undefined)
  assert.equal(visible.board[5][4].ward,undefined)
  assert.equal(visible.board[5][4].counterUsed,undefined)
+ assert.equal(visible.board[5][4].cds.RECOVER,undefined)
  assert.doesNotMatch(JSON.stringify(visible),/COUNTER|Counterspell/)
  enemy.send({type:'ACTION',revision:1,payload:{type:'INSTANT',skill:'AIM'}})
  const aimed=await enemy.read('ROOM')
@@ -188,7 +189,7 @@ test('Rage grants two actions with extra mobility and damage, skips three mana t
  }
 })
 test('Hook respects blockers and range, pulls to adjacent diagonal and damages once',()=>{
- const {board,cast}=duel('PUDGE','LS')
+ const {board,cast,instant,move}=duel('PUDGE','LS')
  const enemy=board[0][4]
  board[0][4]=null;board[3][0]=enemy
  cast('HOOK',3,0,false)
@@ -200,6 +201,86 @@ test('Hook respects blockers and range, pulls to adjacent diagonal and damages o
  assert.equal(board[4][1],null)
  assert.equal(enemy.hp,580)
  assert.equal(board[7][4].mana,175)
+ assert.equal(enemy.stunned,1)
+ move(6,3,5,3,false)
+ instant('RAGE',false)
+ move(1,0,2,0)
+ move(6,7,5,7)
+ assert.equal(enemy.stunned,0)
+ move(6,3,5,3)
+})
+test('Dismember deals one hit, costs a turn and pulls one enemy within two cells',()=>{
+ for(const [r,c,tr,tc] of [[5,4,6,4],[5,6,6,5],[5,3,6,3],[6,4,6,4]]){
+   const {g,board,cast,move}=duel('PUDGE','LS')
+   const hero=board[7][4], enemy=board[0][4]
+   board[0][4]=null;board[tr][tc]=null;board[r][c]=enemy
+   cast('DISMEMBER',r,c)
+   assert.equal(g.state.turn,'b')
+   assert.equal(enemy.hp,410)
+   assert.equal(enemy.stunned,0)
+   assert.equal(board[tr][tc],enemy)
+   if(r!==tr||c!==tc)assert.equal(board[r][c],null)
+   assert.equal(hero.mana,125)
+   assert.equal(hero.cds.DISMEMBER,5)
+   assert.equal(g.takeVoices().w.event,'dismember')
+   move(1,0,2,0)
+   cast('DISMEMBER',tr,tc,false)
+   assert.equal(enemy.hp,410)
+ }
+})
+test('Dismember cannot overwrite a piece or wall, reach hidden targets or revive kills',()=>{
+ const {g,board,cast}=duel('PUDGE','LS')
+ const hero=board[7][4], enemy=board[0][4], ally=board[6][4]
+ cast('DISMEMBER',6,4,false)
+ cast('DISMEMBER',5,4,false)
+ board[0][4]=null;board[4][4]=enemy
+ cast('DISMEMBER',4,4,false)
+ board[4][4]=null;board[5][4]=enemy
+ cast('DISMEMBER',5,4,false)
+ board[6][5]=null
+ g.state.iceWalls=[{cells:[{r:6,c:5}],turns:3}]
+ cast('DISMEMBER',5,4,false)
+ g.state.iceWalls=[]
+ enemy.invis=1
+ cast('DISMEMBER',5,4,false)
+ enemy.invis=0
+ hero.mana=124
+ cast('DISMEMBER',5,4,false)
+ hero.mana=125
+ cast('DISMEMBER',5,4)
+ assert.equal(board[6][4],ally)
+ assert.equal(board[6][5],enemy)
+ assert.equal(hero.mana,0)
+
+ const other=duel('PUDGE','WK')
+ other.board[5][4]=other.board[1][4];other.board[1][4]=null;other.board[6][4]=null
+ other.cast('DISMEMBER',5,4)
+ assert.equal(other.board[5][4],null)
+ assert.equal(other.board[6][4],null)
+})
+test('Ranked starts with 20 minutes per side and retains time across turns',()=>{
+ const g=engine('R',{w:'PUDGE',b:'WK'},'')
+ assert.deepEqual(g.state.time,{w:1200000,b:1200000})
+ g.state.time.w=900000
+ g.play('w',{type:'ACTION',revision:0,payload:{type:'MOVE',r1:6,c1:0,r2:5,c2:0}})
+ assert.equal(g.state.turn,'b')
+ assert.equal(g.state.time.b,1200000)
+ g.play('b',{type:'ACTION',revision:1,payload:{type:'MOVE',r1:1,c1:0,r2:2,c2:0}})
+ assert.equal(g.state.turn,'w')
+ assert.ok(g.state.time.w>0 && g.state.time.w<=900000)
+ assert.equal(engine('A',{w:'PUDGE',b:'SF'},'').state.time.w,30000)
+ assert.equal(engine('T',{w:'SF',b:'WK'},'').state.time.b,15000)
+})
+test('Both sides have 350 damage rooks with 300 HP',()=>{
+ const {board,move}=duel()
+ for(const row of [0,7])for(const col of [0,7]){
+   assert.equal(board[row][col].atk,350)
+   assert.equal(board[row][col].hp,300)
+ }
+ board[6][0]=null
+ const target=board[5][0]=board[0][4];board[0][4]=null
+ move(7,0,5,0)
+ assert.equal(target.hp,550)
 })
 test('Rot ticks twice in the area around Pudge and spares allies',()=>{
  const {board,move,instant}=duel('PUDGE','LS')
@@ -411,7 +492,7 @@ test('Sharpshooter respects lines, blockers and walls',()=>{
      board[i][j]=null
    }
    cast('SHOOT',r,c)
-   assert.equal(enemy.hp,720)
+   assert.equal(enemy.hp,enemy.maxHp-180)
  }
 })
 test('Moving, attacking or taking damage interrupts aim',()=>{

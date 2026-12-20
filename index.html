@@ -181,6 +181,7 @@ const telegramLaunch = (() => {
   .cell.effect-CS::before { background: radial-gradient(circle, rgba(145,225,255,.95), rgba(80,180,255,.16) 68%, transparent 74%); }
   .cell.effect-BLAST::before, .cell.effect-REQUIEM::before { background: radial-gradient(circle, rgba(210,110,255,.9), rgba(120,50,220,.16) 68%, transparent 74%); }
   .cell.effect-ATTACK::before { background: radial-gradient(circle, rgba(255,100,70,.88), rgba(220,45,35,.14) 68%, transparent 74%); }
+  .cell.effect-HOOK::before, .cell.effect-DISMEMBER::before { background: radial-gradient(circle, #ffdb9a, #ef382bbd 48%, transparent 75%); }
   .cell.effect-GW::before, .cell.effect-ORB::before, .cell.effect-INVOKE::before { background: radial-gradient(circle, rgba(100,220,170,.8), rgba(60,180,140,.12) 68%, transparent 74%); }
   @keyframes skillPulse {
     0% { opacity: 0; transform: scale(.25) rotate(0deg); }
@@ -258,6 +259,8 @@ const telegramLaunch = (() => {
   .active-orbs { display: flex; gap: 4px; background: #0d1117; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); }
   .active-orbs img { width: 26px; height: 26px; border-radius: 50%; }
   .skill-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .skill-list .ultimate { grid-column:1 / -1; border-color:#914932; background:linear-gradient(100deg,#39201e,#241b20) }
+  .skill-list .ultimate .skill-title { color:#ffc59e }
   .invoker-help-btn {
     width: 34px; min-width: 34px; height: 34px; flex: 0 0 34px;
     display: inline-flex; align-items: center; justify-content: center;
@@ -763,12 +766,13 @@ const PIECE_STATS = {
   P: { hp: 100, atk: 200, w: "♙", b: "♟" },
   N: { hp: 200, atk: 300, w: "♘", b: "♞" },
   B: { hp: 200, atk: 300, w: "♗", b: "♝" },
-  R: { hp: 300, atk: 400, w: "♖", b: "♜" },
+  R: { hp: 300, atk: 350, w: "♖", b: "♜" },
   Q: { hp: 400, atk: 500, w: "♕", b: "♛" }
 };
 
 // Permanent attack and mana growth per finishing blow.
 const FARM_BONUS = {P:[30,40], N:[40,60], B:[40,60], R:[55,80], Q:[70,100]};
+const RANKED_MINUTES = 20;
 const SHOT_BASE = 180;
 const SHOT_GAIN = 50;
 const SHOT_MAX = 450;
@@ -789,8 +793,9 @@ const HERO_SKILLS = {
     {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Ход сохраняется. 2 хода · шаг до 2 клеток, +30% атаки. Без регена маны 3 хода.'}
   ],
   PUDGE: [
-    {id:'HOOK', name:'Meat Hook', icon:'pudge_meat_hook', mana:75, cd:2, target:true, info:'80 урона и притяжение по прямой или диагонали до 3 клеток.'},
-    {id:'ROT', name:'Rot', icon:'pudge_rot', mana:90, cd:3, info:'60 урона соседним врагам в конце этого и следующего хода.'}
+    {id:'HOOK', name:'Meat Hook', icon:'pudge_meat_hook', mana:75, cd:2, target:true, info:'Тянет по прямой или диагонали до 3 клеток. 80 урона и стан на 1 ход.'},
+    {id:'ROT', name:'Rot', icon:'pudge_rot', mana:90, cd:3, info:'60 урона соседним врагам в конце этого и следующего хода.'},
+    {id:'DISMEMBER', name:'Dismember', icon:'pudge_dismember', mana:125, cd:5, target:true, ultimate:true, info:'Притягивает одного врага в радиусе 2 клеток и сразу наносит 250 урона.'}
   ]
 };
 const INVOKER_RECIPES = {
@@ -1314,6 +1319,7 @@ function renderAll() {
       if (validMoves.some(m => m.r === r && m.c === c)) cell.classList.add("valid");
       if (castTargets.some(t => t.r === r && t.c === c)) cell.classList.add("cast-target");
       const animatedCell = boardAnimation && Array.isArray(boardAnimation.cells) && boardAnimation.cells.some(pos => pos.r === r && pos.c === c);
+      const movedHere = boardAnimation?.to?.r === r && boardAnimation.to.c === c;
       if (animatedCell && boardAnimation.type === "skill") {
         cell.classList.add("effect-cell", "effect-" + boardAnimation.skill);
       }
@@ -1334,7 +1340,7 @@ function renderAll() {
               }
             };
             img.className = `hero-token side-${p.color}` + (p.invis > 0 ? " invis" : "");
-            if (boardAnimation && boardAnimation.type === "move" && boardAnimation.to.r === r && boardAnimation.to.c === c) {
+            if (movedHere) {
               const fromCol = flip ? 7 - boardAnimation.from.c : boardAnimation.from.c;
               const toCol = flip ? 7 - c : c;
               const fromRow = flip ? 7 - boardAnimation.from.r : boardAnimation.from.r;
@@ -1359,7 +1365,7 @@ function renderAll() {
             const span = document.createElement("span");
             span.className = `piece-emoji piece-${p.color}`;
             span.innerText = PIECE_STATS[p.type][p.color];
-            if (boardAnimation && boardAnimation.type === "move" && boardAnimation.to.r === r && boardAnimation.to.c === c) {
+            if (movedHere) {
               const fromCol = flip ? 7 - boardAnimation.from.c : boardAnimation.from.c;
               const toCol = flip ? 7 - c : c;
               const fromRow = flip ? 7 - boardAnimation.from.r : boardAnimation.from.r;
@@ -1524,7 +1530,7 @@ function renderControls(viewer) {
       const label = sp.id==='AIM' && h.shot ? 'Заряд · '+h.shot : sp.id==='COUNTER' && h.ward ? 'Щит активен' :
         sp.id==='RECOVER' && h.lastHit ? 'Вернуть '+Math.floor(h.lastHit/2)+' HP' : sp.name;
       const cost = sp.id==='AIM' && h.shot ? 'Мана списана' : sp.mana+' MP'+(sp.cd?' · КД '+sp.cd:'');
-      html += `<button class="skill-btn ${castSkill===sp.id?'active-cast':''}"
+      html += `<button class="skill-btn ${sp.ultimate?'ultimate':''} ${castSkill===sp.id?'active-cast':''}"
         onclick="${sp.target?'toggleCast':'castInstant'}('${sp.id}')" ${blocked?'disabled':''}>
         <img src="${assetUrl(sp.icon+'.png')}"><div class="skill-info">
         <span class="skill-title">${label}</span>
@@ -1884,7 +1890,7 @@ function getValidMoves(r1, c1) {
         if ((ar === 1 && ac === 2) || (ar === 2 && ac === 1)) moves.push({ r: r2, c: c2 });
       } else if (p.type === "H") {
         const distance=Math.max(ar,ac);
-        if (distance===1 || (distance===2 && (p.rage || p.scurry) && !target && canStepTwice(r1,c1,r2,c2)))
+        if (distance===1 || (distance===2 && (p.rage || p.scurry) && !target && stepBetween(r1,c1,r2,c2)))
           moves.push({r:r2,c:c2});
       } else if (["R", "B", "Q"].includes(p.type)) {
         if (p.type === "R" && dr !== 0 && dc !== 0) continue;
@@ -1904,11 +1910,25 @@ function getValidMoves(r1, c1) {
   return moves;
 }
 
-function canStepTwice(r1,c1,r2,c2){
+// For cells two steps apart, prefer the direct step, then any open common neighbour.
+function stepBetween(r1,c1,r2,c2){
+  const directR=r1+Math.sign(r2-r1), directC=c1+Math.sign(c2-c1);
+  if(!state.board[directR][directC] && !isWallAt(directR,directC))return {r:directR,c:directC};
   for(let r=r1-1;r<=r1+1;r++) for(let c=c1-1;c<=c1+1;c++){
-    if(state.board[r]?.[c]===null && !isWallAt(r,c) && Math.max(Math.abs(r-r2),Math.abs(c-c2))===1) return true;
+    if(state.board[r]?.[c]===null && !isWallAt(r,c) && Math.max(Math.abs(r-r2),Math.abs(c-c2))===1) return {r,c};
   }
-  return false;
+  return null;
+}
+
+function pullDestination(skill,hr,hc,r,c){
+  const distance=Math.max(Math.abs(r-hr),Math.abs(c-hc));
+  if(skill==='HOOK'){
+    if(distance>3 || (hr!==r && hc!==c && Math.abs(r-hr)!==Math.abs(c-hc)))return null;
+    if(!isClearSkillPath(hr,hc,r,c))return null;
+    return {r:hr+Math.sign(r-hr),c:hc+Math.sign(c-hc)};
+  }
+  if(distance===1)return {r,c};
+  return distance===2 ? stepBetween(hr,hc,r,c) : null;
 }
 
 function isClearSkillPath(r1, c1, r2, c2) {
@@ -1946,9 +1966,8 @@ function getCastTargets(skillId) {
            t.hp<=attackPower(hObj.p) && !isWallAt(r,c)) targets.push({r,c});
       } else if(skillId==='INFEST'){
         if(t?.color===state.turn && t.type!=='H' && Math.max(ar,ac)<=2) targets.push({r,c});
-      } else if(skillId==='HOOK'){
-        if(t && t.color!==state.turn && !t.invis && Math.max(ar,ac)<=3 &&
-           (!ar || !ac || ar===ac) && isClearSkillPath(hr,hc,r,c)) targets.push({r,c});
+      } else if(skillId==='HOOK'||skillId==='DISMEMBER'){
+        if(t && t.color!==state.turn && !t.invis && pullDestination(skillId,hr,hc,r,c))targets.push({r,c});
       } else if (skillId === "SS") {
         if (Math.max(ar, ac) <= 4) targets.push({ r, c });
       } else if (skillId === "METEOR" || skillId === "TORNADO") {
@@ -2159,13 +2178,25 @@ function executeTargetSkill(skillId, r, c) {
     const host=state.board[r][c];
     host.guest=h;
     host.infest=2;
-  } else if(skillId==='HOOK'){
+  } else if(skillId==='HOOK'||skillId==='DISMEMBER'){
+    const to=pullDestination(skillId,hr,hc,r,c);
+    const hook=skillId==='HOOK';
     paySkill(h,skillId);
     const victim=state.board[r][c];
-    applyDamage(r,c,80,'Meat Hook');
+    applyDamage(r,c,hook?80:250,'Урон');
+    // A killed host may have been replaced by Lifestealer.
     if(state.board[r][c]===victim){
-      state.board[r][c]=null;
-      state.board[hr+Math.sign(r-hr)][hc+Math.sign(c-hc)]=victim;
+      if(hook){
+        // The first decrement happens when the victim's turn starts.
+        victim.stunned=Math.max(victim.stunned||0,2);
+        state.log+=' Оглушение на 1 ход.';
+      }
+      if(to.r!==r || to.c!==c){
+        state.board[r][c]=null;
+        state.board[to.r][to.c]=victim;
+        state.log+=' Притяжение на '+cellName(to.r,to.c)+'.';
+        triggerBoardAnimation({type:'skill',skill:skillId,from:{r,c},to,cells:[{r,c},to]},false);
+      }
     }
   } else if (skillId === "SS") {
     h.mana -= 110;
@@ -2406,7 +2437,7 @@ const el=id=>document.getElementById(id);
 const formats={
  T:{name:'TURBO',color:'#67e6bb',icon:'M14 1 4 14h7L9 23l11-14h-7z',sub:'15 с на ход · SF и WK',info:'Оба героя со всеми способностями. Без рейтинга.'},
  A:{name:'ALL PICK',color:'#88bfff',icon:'M5 2h14l-2 5H7zm2 7h10v6l3 5H4l3-5zm-4 13h18v2H3z',sub:'30 с на ход · Все герои',info:'Обычная партия без рейтинга. Ориентир — 10–20 минут.'},
- R:{name:'RANKED',color:'#ffd183',icon:'M2 5l5 5 5-8 5 8 5-5-3 13H5zm3 15h14v2H5z',sub:'10 мин каждому · Бан и выбор',info:'Чёрные могут исключить одного героя. Автоподбор через Telegram · ±25 MMR. По коду — без рейтинга.'}
+ R:{name:'RANKED',color:'#ffd183',icon:'M2 5l5 5 5-8 5 8 5-5-3 13H5zm3 15h14v2H5z',sub:RANKED_MINUTES+' мин каждому · Бан и выбор',info:'Чёрные могут исключить одного героя. Автоподбор через Telegram · ±25 MMR. По коду — без рейтинга.'}
 };
 let format='T', ban=null, saved=false, thinking=false, tickStart=0, busy=false;
 const storageKey='dc.profile.2';
@@ -2478,7 +2509,7 @@ function record(){
  el('result').classList.remove('hidden');
  el('quit').classList.add('hidden');
 }
-const budget=()=>format==='T'?15000:format==='A'?30000:600000;
+const budget=()=>format==='T'?15000:format==='A'?30000:RANKED_MINUTES*60_000;
 function left(side){
  return Math.max(0,state.time[side]-(state.turn===side&&!state.winner&&!state.paused?performance.now()-tickStart:0));
 }

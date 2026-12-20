@@ -163,9 +163,9 @@ async function start(db,origin,token){
            return publicHero
          }
          if(p.heroKey!=='AM')return p
-         const {ward,counterUsed,lastHit,...publicHero}=p
-         delete publicHero.mana
-         return publicHero
+         const {ward,counterUsed,lastHit,mana,cds,...publicHero}=p
+         const {COUNTER,RECOVER,...publicCooldowns}=cds
+         return {...publicHero,cds:publicCooldowns}
        }))
        const hidden=board.some((row,i)=>row.some((p,j)=>!p&&view.state.board[i][j]))
        const revision=view.state.revision-(r.privateActions?.[side]||0)
