@@ -302,6 +302,9 @@ body{background:radial-gradient(ellipse at 50% 0%,#242e40,transparent 58%),#0d10
 #screen-lobby{margin-top:clamp(4px,4vh,44px);padding:18px;background:#151b25;border-color:#323d4d}
 #screen-lobby h1{font:900 27px Georgia,serif;letter-spacing:2px;color:#fff4db;margin:4px 0 16px}
 #screen-lobby h1 span{color:#ff8268}
+.voice-toggle{cursor:pointer;border:1px solid #394960;border-radius:9px;color:#dae4f6;background:#1d2838;min-width:36px;min-height:36px;padding:5px;font-size:16px;line-height:1}
+.voice-toggle[aria-pressed=false]{background:#10151e}
+#screen-lobby .voice-toggle,#screen-pick .voice-toggle{float:right;margin-left:4px}
 #formats{display:grid;gap:8px}
 .format{display:flex;align-items:center;text-align:left;background:#10151e;color:#eef3fc;border:1px solid #323b49;border-radius:11px;padding:12px;gap:12px;cursor:pointer;width:100%}
 .format svg{width:30px;flex:none;fill:var(--tone)}
@@ -315,7 +318,7 @@ summary{cursor:pointer;color:#dae4f6}
 #screen-lobby .btn{min-height:42px}
 #screen-lobby .row{margin-top:4px;border-top:1px solid #323b49;padding-top:12px}
 #screen-lobby input{min-width:0}
-#matchbar{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:bold;gap:4px}
+#matchbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:12px;font-weight:bold;gap:4px}
 #clock{font: bold 14px monospace;white-space:pre}
 #quit{cursor:pointer;color:#ffb4a9;background:#291e23;border:1px solid #663a41;padding:6px;border-radius:6px}
 #pickMode{text-align:center;font-weight:bold;letter-spacing:2px;margin:6px}
@@ -395,6 +398,7 @@ summary{cursor:pointer;color:#dae4f6}
 <div class="container">
   <!-- ЭКРАН 1: ЛОББИ -->
   <div id="screen-lobby" class="card">
+    <button class="voice-toggle hidden" type="button" aria-label="Голоса героев"></button>
     <h1><span>♞</span> DOTA CHESS</h1>
     <div id="formats" role="group" aria-label="Режим партии"></div>
     <div id="description" class="note" aria-live="polite"></div>
@@ -443,6 +447,7 @@ summary{cursor:pointer;color:#dae4f6}
 
   <!-- ЭКРАН 2: ОЖИДАНИЕ И ПИК ГЕРОЕВ -->
   <div id="screen-pick" class="card hidden">
+    <button class="voice-toggle hidden" type="button" aria-label="Голоса героев"></button>
     <h2>Выбор героя</h2>
 <div id="pickMode"></div><div id="invite"></div>
     <div id="room-share-area" class="hidden">
@@ -496,7 +501,7 @@ summary{cursor:pointer;color:#dae4f6}
 
   <!-- ЭКРАН 3: ИГРОВАЯ ДОСКА -->
   <div id="screen-game" class="hidden" style="display:flex; flex-direction:column; gap:6px;">
-<div id="matchbar"><span id="modeName"></span><span id="clock"></span><button id="quit" onclick="quitGame()">Сдаться</button></div><div id="result" class="hidden"></div>
+<div id="matchbar"><span id="modeName"></span><span id="clock"></span><button class="voice-toggle hidden" type="button" aria-label="Голоса героев"></button><button id="quit" onclick="quitGame()">Сдаться</button></div><div id="result" class="hidden"></div>
 <section id="social" class="hidden" aria-label="Общение с соперником">
   <div class="socialRow">
     <button id="alarm" aria-label="Предложить перерыв">⏰</button>
@@ -588,6 +593,90 @@ let ASSET_PREFIX = "assets/";
 function assetUrl(filename) {
   return ASSET_PREFIX + encodeURI(filename);
 }
+
+// One audio channel per device. Load only the selected line after a user gesture.
+const voices=(()=>{
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  const buttons=document.querySelectorAll('.voice-toggle');
+  const clips=new Map(), previous=new Map();
+  let enabled=true,ctx,gain,current,request=0,quietUntil=0;
+  try{enabled=localStorage.getItem('dc.voices')!=='off'}catch{}
+  function unlock(){
+    if(!enabled||!clips.size)return;
+    try{
+      if(!ctx){
+        ctx=new Audio();
+        gain=ctx.createGain();
+        gain.gain.value=.65;
+        gain.connect(ctx.destination);
+      }
+      if(ctx.state!=='running')ctx.resume().catch(()=>{});
+    }catch{}
+  }
+  function stop(){
+    request++;
+    current?.stop();
+    current=null;
+    quietUntil=0;
+  }
+  function updateButtons(){
+    for(const button of buttons){
+      button.classList.remove('hidden');
+      button.setAttribute('aria-pressed',String(enabled));
+      button.textContent=enabled?'🔊':'🔇';
+      button.title=enabled?'Выключить голоса героев':'Включить голоса героев';
+    }
+  }
+  function toggle(){
+    enabled=!enabled;
+    try{localStorage.setItem('dc.voices',enabled?'on':'off')}catch{}
+    if(enabled)unlock();else stop();
+    updateButtons();
+  }
+  if(Audio && location.protocol!=='file:'){
+    fetch('assets/voices.json').then(r=>r.ok?r.json():[]).then(files=>{
+      for(const file of files){
+        const [hero,event]=file.split('-');
+        const key=hero+'-'+event;
+        if(!clips.has(key))clips.set(key,[]);
+        clips.get(key).push(file);
+      }
+      if(!clips.size)return;
+      for(const button of buttons)button.onclick=toggle;
+      updateButtons();
+      for(const event of ['click','keydown','touchend'])document.addEventListener(event,unlock,true);
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+    }).catch(()=>{});
+  }
+  async function play({hero,event,fallback}={}){
+    if(!hero||!enabled||!ctx||document.hidden)return;
+    const prefix=hero.toLowerCase()+'-';
+    const options=clips.get(prefix+event)||clips.get(prefix+fallback);
+    if(!options)return;
+    const now=performance.now();
+    const routine=['move','attack','invoke'].includes(event);
+    if(routine && (current||now<quietUntil))return;
+    const pool=options.length>1?options.filter(f=>f!==previous.get(options)):options;
+    const file=pool[Math.floor(Math.random()*pool.length)];
+    const id=++request;
+    quietUntil=now+(routine?4000:1500);
+    try{
+      const response=await fetch('assets/voices/'+file);
+      if(!response.ok||id!==request)return;
+      const audio=await ctx.decodeAudioData(await response.arrayBuffer());
+      if(id!==request||ctx.state!=='running'||performance.now()-now>2500)return;
+      current?.stop();
+      const source=ctx.createBufferSource();
+      source.buffer=audio;
+      source.connect(gain);
+      source.onended=()=>{if(current===source)current=null};
+      source.start();
+      current=source;
+      previous.set(options,file);
+    }catch{} // Missing or unsupported files never interrupt a match.
+  }
+  return {play,stop};
+})();
 
 // Подписи для игры без локальной папки с графикой.
 document.addEventListener?.('error', event => {
@@ -869,6 +958,7 @@ function connect(){
    }
    if(!state||state.turn!==m.state.turn||actionLock||m.state.paused){selected=null;castSkill=null}
    state=m.state;actionLock=false;pauseUntil=Date.now()+m.pauseMs;tickStart=performance.now()
+   if(m.voice)voices.play(m.voice)
    if(m.animation)triggerBoardAnimation(m.animation,false)
    showGameScreen();renderAll()
  }
@@ -885,6 +975,7 @@ function copyRoomCode() {
 let labPlacement=null;
 function startLab(){
   if(busy)return;
+  voices.stop();
   choose('A');
   startHotseat();
   mode='lab';
@@ -994,6 +1085,10 @@ function pickHero(heroKey) {
 
   if(format==='R'&&ban===null){sendBan(heroKey);return}
   if(!allowed(heroKey))return;
+  if(mode!=='online'||picks[mySide]!==heroKey){
+    voices.stop();
+    voices.play({hero:heroKey,event:'pick'});
+  }
   if(mode==='lab'){
     picks={w:heroKey,b:null};
     resetLab();return;
@@ -1484,6 +1579,10 @@ function dispatchAction(payload) {
  renderAll();
 }
 
+function triggerVoice(cue){
+  if(cue && (mode!=='bot'||cue.side===mySide))voices.play(cue);
+}
+
 function getForgeSpawnCell(hr,hc,color) {
   const dir = color === "w" ? -1 : 1;
   const r = hr + dir;
@@ -1568,6 +1667,22 @@ function validateAction(act) {
   return false;
 }
 
+// Read the board before a move. Online the server sends this only to the acting player.
+function actionVoice(act,hero) {
+  const side=state.turn;
+  if(act.type==='MOVE'){
+    const piece=state.board[act.r1]?.[act.c1];
+    if(piece?.type!=='H')return;
+    return {side,hero:piece.heroKey,event:state.board[act.r2]?.[act.c2]?'attack':'move'};
+  }
+  if(act.type==='ORB')return;
+  if(act.type==='INVOKE')return {side,hero,event:'invoke'};
+  if(act.type==='ICEWALL')return {side,hero,event:'icewall',fallback:'cast'};
+  if((act.type==='CAST'||act.type==='INSTANT') && typeof act.skill==='string'){
+    return {side,hero,event:act.skill.toLowerCase(),fallback:'cast'};
+  }
+}
+
 function handleRemoteAction(act, fromRemote = false) {
   if(state?.paused)return false;
   if(state&&!state.winner&&updateClock())return false;
@@ -1586,6 +1701,7 @@ function handleRemoteAction(act, fromRemote = false) {
   if (!hObj) return false;
   const h = hObj.p;
 
+  triggerVoice(actionVoice(act,h.heroKey));
   if (act.type === "ORB") {
     triggerBoardAnimation(h.invis ? null : { type: "skill", skill: "ORB", cells: [{ r: hObj.r, c: hObj.c }] }, false);
     h.orbs.shift();
@@ -1904,6 +2020,7 @@ function applyDamage(r, c, dmg, srcName, source, reflected=false) {
       t.hp = 400;
       t.mana -= 150;
       t.cds.s2 = 6;
+      triggerVoice({side:t.color,hero:'WK',event:'rebirth'});
       state.log += " 💀 Wraith King ВОЗРОДИЛСЯ (400 HP)!";
     } else {
       state.board[r][c] = null;
@@ -2319,7 +2436,7 @@ function choose(k){
 }
 function lockLobby(flag){
  busy=flag;
- document.querySelectorAll('#screen-lobby button,#screen-lobby input').forEach(b=>b.disabled=flag);
+ document.querySelectorAll('#screen-lobby button:not(.voice-toggle),#screen-lobby input').forEach(b=>b.disabled=flag);
 }
 function allowed(key){
  return Object.hasOwn(HERO_BASE,key) && (format!=='T'||key==='SF'||key==='WK') && (format!=='R'||(ban!==null&&key!==ban));
@@ -2346,6 +2463,9 @@ function record(){
  if(saved)return;
  saved=true;
  const win=state.winner===mySide;
+ const side=mode==='hotseat'?state.winner:mySide;
+ voices.stop();
+ voices.play({hero:picks[side],event:side===state.winner?'win':'loss'});
  const result=mode==='hotseat'?(state.winner==='w'?'Победили белые':'Победили чёрные'):win?'Победа':'Поражение';
  let suffix=ranked?(win?' +25 MMR':' −25 MMR'):'';
  if(mode!=='online'){

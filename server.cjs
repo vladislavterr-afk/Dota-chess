@@ -71,16 +71,22 @@ async function start(db,origin,token){
  ['300879e685c6125f652d60081030d4f7dc4d16906a880cfa7634c4af7040c32d','pin_no_no_no_cry']
  ]
  for(const [hash,item] of reusableCodes)await db.query('INSERT INTO promo_codes(code_hash,item,uses_left,reusable) VALUES($1,$2,1,true) ON CONFLICT(code_hash) DO NOTHING',[hash,item])
+ const voicePaths=new Set(JSON.parse(fs.readFileSync('assets/voices.json','utf8')).map(name=>'/assets/voices/'+name))
  const server=createServer((req,res)=>{
    res.setHeader('Referrer-Policy','no-referrer')
    if(req.url==='/health')return db.query('SELECT 1').then(()=>res.end('ok')).catch(()=>{res.writeHead(503);res.end()})
    let path
    try{path=decodeURIComponent(req.url.split('?')[0])}catch{}
    if(path==='/'||path==='/index.html')path='/index.html'
+   else if(path==='/assets/voices.json')res.setHeader('Content-Type','application/json')
+   else if(voicePaths.has(path)){
+     res.setHeader('Content-Type','audio/mpeg')
+     res.setHeader('Cache-Control','public, max-age=3600')
+   }
    else if(!/^\/(assets\/)?[\w ()-]+\.(png|gif|webm|jpg)$/.test(path)){res.writeHead(404);return res.end()}
    fs.readFile('.'+path,(err,data)=>{
      if(err){res.writeHead(404);return res.end()}
-     res.setHeader('Content-Type',path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.gif')?'image/gif':path.endsWith('.webm')?'video/webm':path.endsWith('.jpg')?'image/jpeg':'image/png')
+     if(!res.hasHeader('Content-Type'))res.setHeader('Content-Type',path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.gif')?'image/gif':path.endsWith('.webm')?'video/webm':path.endsWith('.jpg')?'image/jpeg':'image/png')
      res.end(data)
    })
  })
@@ -139,6 +145,7 @@ async function start(db,origin,token){
  }
  function sync(r,only){
    const view=r.game?.snapshot()
+   const cues=r.game?.takeVoices()
    for(const side of ['w','b']){
      if(only && only!==side)continue
      const ws=online.get(r[side])
@@ -164,7 +171,9 @@ async function start(db,origin,token){
        const revision=view.state.revision-(r.privateActions?.[side]||0)
        visible={...view,state:{...view.state,board,revision,hidden},animation:hidden?null:view.animation}
      }
-     send(ws,{type:'ROOM',code:r.code,side,paired:!!r.b,format:r.format,rated:r.rated,ban:r.ban,picks,...visible})
+     // Keep cues out of the shared snapshot, including private casts and invisible moves.
+     send(ws,{type:'ROOM',code:r.code,side,paired:!!r.b,format:r.format,rated:r.rated,ban:r.ban,picks,...visible,
+       voice:voicePaths.size ? cues?.[side] : undefined})
    }
    if(r.game?.state.winner)save(r)
  }
