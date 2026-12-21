@@ -117,8 +117,8 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  await mage.read('ROOM');await enemy.read('ROOM')
  enemy.send({type:'PICK',hero:'HW'})
  await mage.read('ROOM');await enemy.read('ROOM')
- mage.send({type:'PICK',hero:'INV',spells:['SS','METEOR','GW','CS','TORNADO','FORGE']})
- assert.match((await mage.read('ERROR')).text,/4 или 5/)
+ mage.send({type:'PICK',hero:'INV',spells:['SS','METEOR','GW','CS','TORNADO']})
+ assert.match((await mage.read('ERROR')).text,/ровно 4/)
  mage.send({type:'PICK',hero:'AM'})
  await mage.read('ROOM');await enemy.read('ROOM')
  mage.send({type:'ACTION',revision:0,payload:{type:'INSTANT',skill:'COUNTER'}})
@@ -482,13 +482,14 @@ test('Mana Break requires a lethal adjacent hit and grants permanent growth',()=
    cast('MANA_BREAK',6,4,false)
    cast('MANA_BREAK',row,c,false)
    board[6][4]=board[row][c];board[row][c]=null
-   if(col>=0)cast('MANA_BREAK',6,4,false)
-   board[6][4].hp=100
+   board[6][4].hp=211
+   cast('MANA_BREAK',6,4,false)
+   board[6][4].hp=210
    cast('MANA_BREAK',6,4)
    assert.equal(board[6][4],hero)
-   assert.equal(hero.atk,180+atk)
+   assert.equal(hero.atk,210+atk)
    assert.equal(hero.maxMana,220+mp)
-   assert.equal(hero.mana,220-75+mp)
+   assert.equal(hero.mana,220-55+mp)
    assert.equal(hero.cds.MANA_BREAK,2)
  }
 })
@@ -522,7 +523,7 @@ test('Counterspell reflects to the attacking piece and never costs the turn',()=
  assert.equal(g.state.turn,'w')
  move(6,0,5,0)
  move(6,3,7,4)
- assert.equal(hero.hp,780)
+ assert.equal(hero.hp,750)
  assert.equal(board[6][3],null)
  instant('RECOVER',false)
 })
@@ -536,10 +537,10 @@ test('Counterspell reflects spell damage to its caster or heals half of the last
    move(6,0,5,0)
    cast('RAZE',7,4)
    assert.equal(sf.hp,shield?730:1000)
-   assert.equal(hero.hp,shield?780:510)
+   assert.equal(hero.hp,shield?750:480)
    if(!shield){
      instant('RECOVER')
-     assert.equal(hero.hp,645)
+     assert.equal(hero.hp,615)
      assert.equal(hero.mana,140)
      assert.equal(g.state.turn,'w')
      instant('COUNTER',false)
@@ -553,7 +554,7 @@ test('An unused ward expires and the healing window lasts just one turn',()=>{
  instant('COUNTER')
  move(6,0,5,0);move(1,0,2,0)
  move(6,1,5,1);move(6,3,7,4)
- assert.equal(board[7][4].hp,580)
+ assert.equal(board[7][4].hp,550)
  move(6,2,5,2);move(1,2,2,2)
  instant('RECOVER',false)
 })
@@ -567,8 +568,8 @@ test('Mana Break grants mana but no attack for a summoned Forge Spirit',()=>{
  board[6][4]=null;move(6,0,5,0)
  instant('FORGE')
  cast('MANA_BREAK',6,4)
- assert.equal(hero.atk,180)
- assert.equal(hero.mana,185)
+ assert.equal(hero.atk,210)
+ assert.equal(hero.mana,205)
  assert.equal(hero.maxMana,260)
 })
 test('Mana Break caps both mana pools at 500 without limiting attack growth',()=>{
@@ -581,7 +582,7 @@ test('Mana Break caps both mana pools at 500 without limiting attack growth',()=
    cast('MANA_BREAK',6,4)
    assert.equal(hero.mana,500)
    assert.equal(hero.maxMana,500)
-   assert.equal(hero.atk,250)
+   assert.equal(hero.atk,280)
  }
 })
 
@@ -680,6 +681,7 @@ test('Moving, attacking or taking damage interrupts aim',()=>{
 test('Cold Snap resets the charge and a stunned turn grants no extra damage',()=>{
  const {board,instant,move,cast}=duel('HW','INV')
  const hero=board[7][4]
+ board[0][4].spells=['CS','GW','SS','METEOR']
  board[0][4].invoked=['CS']
  board[3][4]=board[0][4];board[0][4]=null
  board[6][4]=board[1][4]=null
@@ -766,16 +768,16 @@ test('A side with only an ability available still gets its turn',()=>{
  assert.equal(g.state.turn,'w')
 })
 
-test('Invoker accepts only four or five distinct known recipes',()=>{
+test('Invoker accepts only four distinct known recipes',()=>{
  const four=['GW','METEOR','CS','FORGE']
  assert.ok(engine.validSpells(four))
- assert.ok(engine.validSpells([...four,'SS']))
- for(const bad of [undefined,null,'GW',four.slice(1),[...four,'GW'],[...four,'__proto__'],[...four,'SS','TORNADO']]){
+ assert.equal(engine.validSpells([...four,'SS']),false)
+ for(const bad of [undefined,null,'GW',four.slice(1),[...four.slice(1),'CS'],[...four.slice(1),'__proto__'],[...four,'SS','TORNADO']]){
    assert.equal(engine.validSpells(bad),false)
  }
 })
 test('Invoker starts with the first two picks, and can only invoke and cast selected spells',()=>{
- const w=['CS','TORNADO','FORGE','ALACRITY'],b=['GW','SS','ICEWALL','METEOR','FORGE']
+ const w=['CS','TORNADO','FORGE','ALACRITY'],b=['GW','SS','ICEWALL','METEOR']
  const g=engine('R',{w:'INV',b:'AM'},'',{w})
  const other=engine('R',{w:'AM',b:'INV'},'',{b})
  const white=g.state.board[7][4],black=other.state.board[0][4]
@@ -819,4 +821,14 @@ test('Duplicate heroes are rejected by the engine in every match format',()=>{
    }
    assert.equal(engine(format,{w:'WK',b:'SF'},'').state.turn,'w')
  }
+})
+
+test('Alacrity grants 20% without ending the turn',()=>{
+ const spells=['ALACRITY','SS','GW','CS']
+ const g=engine('A',{w:'INV',b:'AM'},'',{w:spells})
+ const pawn=g.state.board[6][4], base=pawn.atk
+ g.play('w',{type:'ACTION',revision:0,payload:{type:'CAST',skill:'ALACRITY',r:6,c:4}})
+ assert.equal(pawn.atk,base+Math.round(base*.2))
+ assert.equal(g.state.turn,'w')
+ assert.equal(g.state.board[7][4].mana,250)
 })

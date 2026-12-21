@@ -512,7 +512,7 @@ summary{cursor:pointer;color:#dae4f6}
       <div class="hero-card" id="card-AM" onclick="pickHero('AM')">
         <img data-asset="antimage.png" alt="Anti-Mage">
         <div class="name">Anti-Mage</div>
-        <div class="sub">780 HP | 180 ATK</div>
+        <div class="sub">750 HP | 210 ATK</div>
       </div>
       <div class="hero-card" id="card-HW" onclick="pickHero('HW')">
         <img data-asset="hoodwink.png" alt="Hoodwink">
@@ -596,7 +596,7 @@ summary{cursor:pointer;color:#dae4f6}
 
 <dialog id="spellDialog" aria-labelledby="spellTitle">
   <header><h2 id="spellTitle">Invoker · <span id="spellCount" aria-live="polite"></span></h2><button id="spellPreset">Готовый набор</button></header>
-  <p>Выбери 4 или 5 заклинаний на всю партию. Первые два сразу появятся на панели.</p>
+  <p>Выбери ровно 4 заклинания на всю партию. Первые два сразу появятся на панели.</p>
   <div id="spellOptions"></div>
   <footer><button class="btn" onclick="el('spellDialog').close()">Назад</button><button class="btn btn-primary" id="spellConfirm">Подтвердить</button></footer>
 </dialog>
@@ -782,7 +782,7 @@ const FILES = {
 
 const HERO_BASE = {
   HW: {name:"Hoodwink", hp:750, mana:325, regen:30, atk:180, file:FILES.HW},
-  AM: {name:"Anti-Mage", hp:780, mana:220, regen:25, atk:180, file:FILES.AM},
+  AM: {name:"Anti-Mage", hp:750, mana:220, regen:25, atk:210, file:FILES.AM},
   PUDGE: {name:"Pudge", hp:900, mana:250, regen:30, atk:240, file:FILES.PUDGE},
   LS: {name:"Lifestealer", hp:740, mana:255, regen:25, atk:350, file:FILES.LS},
   INV: { name: "Invoker", hp: 900, mana: 350, regen: 40, atk: 180, file: FILES.INV },
@@ -814,7 +814,7 @@ const HERO_SKILLS = {
     {id:'SHOOT', target:true, mana:0}
   ],
   AM: [
-    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:75, cd:2, target:true, info:'Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
+    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:55, cd:2, target:true, info:'Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
     {id:'BLINK', name:'Blink', icon:'antimage_blink', mana:60, cd:3, target:true, info:'Прыжок на 2 клетки по прямой или диагонали через препятствия.'},
     {id:'COUNTER', name:'Counterspell', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом и лечением: 4 хода. Скрыто отрази первый удар. Ход сохраняется.'},
     {id:'RECOVER', name:'Вернуть HP', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом: 4 хода. Верни 50% последнего урона. Ход сохраняется.'}
@@ -840,9 +840,9 @@ const INVOKER_RECIPES = {
   "EQQ": { id: "ICEWALL", name: "Ice Wall", mana: 100, cd: 4, file: FILES.CS }
 };
 
-const DEFAULT_SPELLS=['SS','METEOR','TORNADO','GW','CS'];
+const DEFAULT_SPELLS=['SS','METEOR','TORNADO','GW'];
 function validSpells(ids){
-  return Array.isArray(ids) && ids.length>=4 && ids.length<=5 && new Set(ids).size===ids.length &&
+  return Array.isArray(ids) && ids.length===DEFAULT_SPELLS.length && new Set(ids).size===ids.length &&
     ids.every(id=>Object.values(INVOKER_RECIPES).some(sp=>sp.id===id));
 }
 
@@ -1184,12 +1184,12 @@ function startHotseat() {
 function chooseSpells(confirm,initial=[]){
   const dialog=el('spellDialog'), ids=[...initial], list=el('spellOptions');
   const refresh=()=>{
-    el('spellCount').textContent=ids.length+' / 5';
+    el('spellCount').textContent=ids.length+' / '+DEFAULT_SPELLS.length;
     el('spellConfirm').disabled=!validSpells(ids);
     for(const button of list.children){
       const pos=ids.indexOf(button.dataset.id);
       button.setAttribute('aria-pressed',String(pos>=0));
-      button.disabled=pos<0 && ids.length===5;
+      button.disabled=pos<0 && ids.length>=DEFAULT_SPELLS.length;
       button.querySelector('b').textContent=pos<0?'':pos+1;
     }
   };
@@ -1201,7 +1201,7 @@ function chooseSpells(confirm,initial=[]){
     button.onclick=()=>{
       const pos=ids.indexOf(sp.id);
       if(pos>=0)ids.splice(pos,1);
-      else if(ids.length<5)ids.push(sp.id);
+      else if(ids.length<DEFAULT_SPELLS.length)ids.push(sp.id);
       refresh();
     };
     list.append(button);
@@ -1608,7 +1608,7 @@ function renderControls(viewer) {
       const cd = h.cds[sKey] || 0;
       const disabled = !canAct || h.mana < sp.mana || cd > 0 || (sKey === "FORGE" && !getForgeSpawnCell(hObj.r,hObj.c,viewer));
       const activeCls = castSkill === sKey ? "active-cast" : "";
-      const meta = cd > 0 ? "КД: " + cd + " х." : sp.mana + " MP" + (sKey === "ALACRITY" ? " · ход сохраняется" : sKey==="CS" ? " · до 4 клеток" : sKey==="TORNADO" ? " · КД "+sp.cd : "");
+      const meta = cd > 0 ? "КД: " + cd + " х." : sp.mana + " MP" + (sKey === "ALACRITY" ? " · +20% атаки · ход сохраняется" : sKey==="CS" ? " · до 4 клеток" : sKey==="TORNADO" ? " · КД "+sp.cd : "");
       html += `
         <button class="skill-btn ${activeCls}" onclick="toggleCast('${sKey}')" ${disabled ? "disabled" : ""}>
           <img src="${assetUrl(sp.file)}">
@@ -2380,11 +2380,11 @@ function executeTargetSkill(skillId, r, c) {
   } else if (skillId === "ALACRITY") {
     const ally = state.board[r][c];
     h.mana -= 100; h.cds.ALACRITY = 3;
-    const bonus = Math.max(1, Math.round(ally.atk * 0.25));
+    const bonus = Math.max(1, Math.round(ally.atk * 0.20));
     ally.atk += bonus;
     ally.alacrityBonus = (ally.alacrityBonus || 0) + bonus;
     ally.alacrityTurns = 3;
-    state.log = `⚡ Alacrity: ${cellName(r,c)} получает +25% атаки на 2 хода!`;
+    state.log = `⚡ Alacrity: ${cellName(r,c)} получает +20% атаки на 2 хода!`;
     selected=null;castSkill=null;
     syncState();renderAll();
     return;

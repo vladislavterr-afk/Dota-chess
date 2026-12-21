@@ -289,7 +289,7 @@ async function start(db,origin,token){
      }else if(m.type==='PICK'&&valid(m.hero)&&m.hero!==r.ban&&(r.format!=='T'||['SF','WK'].includes(m.hero))){
        if(side!==(r.picks.b?'w':'b'))return error(ws,'Сейчас выбирает соперник.')
        if(m.hero===r.picks.b)return error(ws,'Этот герой уже занят чёрными.')
-       if(m.hero==='INV'&&!engine.validSpells(m.spells))return error(ws,'Выбери 4 или 5 разных заклинаний Инвокера.')
+       if(m.hero==='INV'&&!engine.validSpells(m.spells))return error(ws,'Выбери ровно 4 разных заклинания Инвокера.')
        r.loadouts[side]=m.hero==='INV'?m.spells:undefined
        r.picks[side]=m.hero
        if(side==='b')r.deadline=Date.now()+90000
