@@ -9,6 +9,11 @@ const queryText=`CREATE TABLE IF NOT EXISTS players(
  CREATE TABLE IF NOT EXISTS games(
  id uuid PRIMARY KEY, w text REFERENCES players,b text REFERENCES players,
  winner text NOT NULL, mode text NOT NULL,rated boolean NOT NULL, played timestamptz DEFAULT now());
+ ALTER TABLE games ADD COLUMN IF NOT EXISTS balance text;
+ ALTER TABLE games ADD COLUMN IF NOT EXISTS white_hero text;
+ ALTER TABLE games ADD COLUMN IF NOT EXISTS black_hero text;
+ ALTER TABLE games ADD COLUMN IF NOT EXISTS journal jsonb;
+ CREATE INDEX IF NOT EXISTS games_patch ON games(balance,played DESC) WHERE balance IS NOT NULL;
  CREATE TABLE IF NOT EXISTS contacts(owner text REFERENCES players,friend text REFERENCES players,PRIMARY KEY(owner,friend));
  CREATE INDEX IF NOT EXISTS whites ON games(w,played DESC);
  CREATE INDEX IF NOT EXISTS blacks ON games(b,played DESC);
@@ -43,7 +48,32 @@ function identify(m,token){
  if(!Number.isSafeInteger(user.id))throw Error()
  return {id:'tg'+user.id,name:String(user.first_name||'Игрок').slice(0,32),verified:true}
 }
-async function start(db,origin,token){
+// Bump when the combat rules change. Old games have no reliable hero data.
+const BALANCE='70e3c2f'
+function record(r,side,action){
+ if(r.moves.length>=2048){r.truncated=true;return}
+ let row
+ switch(action.type){
+   case 'MOVE': row=['MOVE',action.r1,action.c1,action.r2,action.c2];break
+   case 'CAST': row=[action.skill,action.r,action.c];break
+   case 'INSTANT': row=[action.skill];break
+   case 'ORB': row=['ORB',action.orb];break
+   case 'ICEWALL': row=['ICEWALL',action.direction];break
+   default: row=[action.type]
+ }
+ r.moves.push([side,...row])
+}
+function tickGame(r){
+ const before=r.game.state.revision,side=r.game.state.turn,paused=r.game.state.paused
+ const changed=r.game.tick()
+ if(changed && !paused && before!==r.game.state.revision && !r.game.state.winner)record(r,side,{type:'TIMEOUT'})
+ return changed
+}
+async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''){
+ const ids=statsIds.split(',').map(x=>x.trim())
+ const staff=new Set(ids.map(x=>'tg'+x))
+ if(ids.length!==2||staff.size!==2||!ids.every(x=>/^[1-9][0-9]{0,15}$/.test(x)))staff.clear()
+ const canSee=user=>user.verified && staff.has(user.id)
  for(const q of queryText.split(';'))if(q.trim())await db.query(q)
  const promoCodes=[
  ['5829ac0179566f9cc7ac969c7c0687f304cfb239ea52e1f95003d0fc6665ba05','pin_pososisticker'],
@@ -117,7 +147,7 @@ async function start(db,origin,token){
    }
    ws.equipped=equipped
    const friends=(await db.query('SELECT p.name,md5(owner || friend) AS ref FROM contacts JOIN players p ON p.id=friend WHERE owner=$1 ORDER BY p.name',[id])).rows
-   send(ws,{type:'PROFILE',player,verified,history,top,friends,inventory,equipped})
+   send(ws,{type:'PROFILE',stats:canSee(ws.user),telegramId:verified?id.slice(2):undefined,player,verified,history,top,friends,inventory,equipped})
  }
  function detach(r){
    rooms.delete(r.code)
@@ -131,11 +161,13 @@ async function start(db,origin,token){
    const winner=r[r.game.state.winner]
    try{
      await db.query(`WITH result AS (
-       INSERT INTO games(id,w,b,winner,mode,rated) VALUES($1,$2,$3,$4,$5,$6)
+       INSERT INTO games(id,w,b,winner,mode,rated,balance,white_hero,black_hero,journal)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)
        ON CONFLICT DO NOTHING RETURNING *)
        UPDATE players SET mmr=mmr+CASE WHEN players.id=result.winner THEN 25 ELSE -25 END
        FROM result WHERE result.rated AND players.id IN(result.w,result.b)`,
-       [r.id,r.w,r.b,winner,r.format,r.rated])
+       [r.id,r.w,r.b,winner,r.format,r.rated,BALANCE,r.picks.w,r.picks.b,
+         JSON.stringify({moves:r.moves,truncated:r.truncated,reason:r.disconnected?'disconnect':r.game.state.reason||'combat',ban:r.ban,spells:r.loadouts})])
      detach(r)
      for(const id of [r.w,r.b])if(online.has(id))profile(online.get(id)).catch(()=>{})
    }catch{console.error('Result write failed, retrying');setTimeout(()=>{r.saving=save(r)},5000)}
@@ -181,13 +213,39 @@ async function start(db,origin,token){
  function create(w,format,b=null){
    let code
    do{code=randomBytes(4).toString('hex').toUpperCase()}while(rooms.has(code))
-   const r={w,b,format,code,id:randomUUID(),rated:!!b,ban:null,picks:{},loadouts:{},skins:{},deadline:Date.now()+(b?90000:600000)}
+   const r={moves:[],w,b,format,code,id:randomUUID(),rated:!!b,ban:null,picks:{},loadouts:{},skins:{},deadline:Date.now()+(b?90000:600000)}
    rooms.set(code,r);active.set(w,r)
    if(b)active.set(b,r)
    sync(r)
  }
+ // Only return anonymous completed games. No polling or writes during play.
+ async function report(ws,m){
+   if(!canSee(ws.user))return error(ws,'Нет доступа к статистике.')
+   if(ws.reporting)return send(ws,{type:'STATS',busy:true})
+   ws.reporting=true
+   try{
+     if(m.game){
+       if(typeof m.game!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(m.game))return error(ws,'Неверная партия.')
+       const {rows}=await db.query('SELECT journal FROM games WHERE id=$1 AND balance IS NOT NULL',[m.game])
+       return send(ws,{type:'STATS',game:m.game,journal:rows[0]?.journal})
+     }
+     const mode=['R','A','T','rated','friends'].includes(m.mode)?m.mode:null
+     const page=Number.isSafeInteger(m.page)&&m.page>=0&&m.page<1000000?m.page:0
+     const versions=(await db.query('SELECT DISTINCT balance FROM games WHERE balance IS NOT NULL')).rows.map(x=>x.balance)
+     const version=versions.includes(m.version)?m.version:BALANCE
+     const where="FROM games WHERE balance=$1 AND ($2::text IS NULL OR mode=$2 OR ($2='rated' AND rated) OR ($2='friends' AND NOT rated))"
+     const summary=page?undefined:(await db.query(`SELECT white_hero AS white,black_hero AS black,
+       count(*)::int AS total,count(*) FILTER (WHERE winner=w)::int AS wins
+       ${where} GROUP BY white_hero,black_hero`,[version,mode])).rows
+     const list=(await db.query(`SELECT id,played,mode,rated,white_hero AS white,black_hero AS black,winner=w AS won
+       ${where} ORDER BY played DESC,id LIMIT 16 OFFSET $3`,[version,mode,page*15])).rows
+     send(ws,{type:'STATS',versions:[...new Set([BALANCE,...versions])],version,summary,page,more:list.length>15,list:list.slice(0,15)})
+   }catch{send(ws,{type:'STATS',failed:true})}
+   finally{ws.reporting=false}
+ }
  async function handle(ws,m){
    const {id,verified}=ws.user
+   if(m.type==='STATS')return report(ws,m)
    if(m.type==='PING')return send(ws,{type:'PONG'})
    // A new room request can arrive while the last result is still being committed.
    const previous=active.get(id)
@@ -307,11 +365,12 @@ async function start(db,origin,token){
        if(!(await db.query('SELECT 1 FROM inventory WHERE owner=$1 AND item=$2',[id,item])).rows.length)return
        return send(recipient,{type:'FACE',id:m.id,item})
      }
-     if(!r.game.tick()){
+     if(!tickGame(r)){
        // Each player sees a revision sequence without the opponent's private casts.
        if(Number.isSafeInteger(m.revision))m.revision+=r.privateActions?.[side]||0
        const before=r.game.state.revision
        r.game.play(side,m)
+       if(m.type==='ACTION' && r.game.state.revision!==before)record(r,side,m.payload)
        if(r.game.state.turn===side && !r.game.state.winner && m.type==='ACTION' && m.payload?.type==='INSTANT' && ['COUNTER','AIM'].includes(m.payload.skill)){
          if(r.game.state.revision!==before){
            r.privateActions??={w:0,b:0}
@@ -370,9 +429,10 @@ async function start(db,origin,token){
      if(!missing)r.absent=null
      else if(r.absent!==missing){r.absent=missing;r.until=Date.now()+90000}
      else if(Date.now()>r.until&&!r.game.state.paused){
+       r.disconnected=true
        r.game.play(missing===r.w?'w':'b',{type:'RESIGN'});sync(r);continue
      }
-     if(r.game.tick())sync(r)
+     if(tickGame(r))sync(r)
    }
  },200)
  server.on('close',()=>{clearInterval(clock);clearInterval(heartbeat)})

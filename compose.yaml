@@ -23,6 +23,7 @@ services:
       PGHOST: db
       PGPASSWORD: ${DB_PASSWORD:?}
       ORIGIN: https://${DOMAIN:?}
+      STATS_TELEGRAM_IDS: "${STATS_TELEGRAM_IDS:-}"
       BOT_TOKEN: ${BOT_TOKEN:-}
     read_only: true
     cap_drop: [ALL]

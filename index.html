@@ -448,6 +448,18 @@ body:has(#heroBook[open]){overflow:hidden}
 #bookPage code{padding:1px 5px;background:#333e56;color:#fff;border-radius:4px;font-size:13px}
 #bookPage aside{border-left:3px solid var(--hero);background:#202b3d;padding:10px 12px;border-radius:0 8px 8px 0}
 #bookPage b{color:var(--hero)}
+#matchStats{font-size:13px;line-height:1.5}
+#matchStats select{min-width:0;flex:1;background:#1b2331;border:1px solid #475671;color:#eee;padding:9px 2px;border-radius:7px}
+#matchStats .row{margin:8px 0}
+#matchStats table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#matchStats td,#matchStats th{border-bottom:1px solid #374050;text-align:right;padding:7px 2px}
+#matchStats :is(td,th):first-child{text-align:left}
+#matchStats :is(h3,th){color:#ffd183;margin:12px 0 3px}
+#matchStats .btn{font-size:13px;margin:3px 0}
+#matchStats #reloadStats{width:40px;font-size:17px;padding:6px}
+#statsMatches>button{text-align:left;font-weight:500;line-height:1.55;white-space:pre-line}
+#matchStats pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:46dvh;overflow:auto;font-size:13px;line-height:1.7;padding:8px;background:#111722}
+#statsStatus{color:#8ce1c5}
 </style>
 </head>
 <body>
@@ -479,7 +491,20 @@ body:has(#heroBook[open]){overflow:hidden}
       <a href="https://t.me/mobachessbot" target="_blank" rel="noopener noreferrer">Игровой бот <span>@mobachessbot ↗</span></a>
     </details>
     <details><summary>Как играть</summary>Уничтожь героя соперника. Выбери фигуру и подсвеченную клетку. Если цель пережила удар, атакующий остаётся на месте. Способности расходуют ману, большинство завершает ход. В Турбо и All Pick при истечении времени ход переходит сопернику. В Ranked проигрывает тот, у кого закончилось время. При входе по коду режим выбирается автоматически.</details>
-    <details><summary id="account">Профиль на сервере</summary><div id="recent" style="white-space:pre-line"></div></details>
+    <details><summary id="account">Профиль на сервере</summary><div id="myTelegramId" style="user-select:text;padding:6px 0"></div><div id="recent" style="white-space:pre-line"></div></details>
+    <details id="matchStats" class="hidden">
+      <summary>Статистика матчей · закрытый раздел</summary>
+      <div class="row">
+        <select aria-label="Фильтр партий" id="statsMode">
+          <option value="">Все онлайн</option><option value="rated">С рейтингом</option><option value="friends">По коду</option>
+          <option value="A">All Pick</option><option value="R">Ranked</option><option value="T">Turbo</option>
+        </select>
+        <select aria-label="Баланс" id="statsVersion"><option value="">Баланс</option></select>
+        <button class="btn" id="reloadStats" aria-label="Обновить">↻</button>
+      </div>
+      <p id="statsStatus" role="status"></p>
+      <div id="statsSummary"></div><div id="statsMatches"></div>
+    </details>
     <details id="inventory"><summary>Инвентарь и коды</summary>
       <div class="row"><input id="redeemCode" aria-label="Код награды" placeholder="Код награды" maxlength="12" autocomplete="off" style="margin:0;text-transform:uppercase">
       <button class="btn btn-green" style="width:auto" onclick="redeemCode()">Активировать</button></div>
@@ -933,6 +958,108 @@ function sendNetMsg(m){
  if(!connected||socket.readyState!==1){statusLine('Нет связи с сервером');return false}
  socket.send(JSON.stringify(m));return true;
 }
+// The server authorizes every request. Keep completed journals out of local storage.
+let statsPending=false,statsTarget=null
+function statsAccess(enabled){
+ el('matchStats').classList.toggle('hidden',!enabled)
+ if(enabled)return
+ el('matchStats').open=false
+ for(const id of ['statsStatus','statsSummary','statsMatches','statsVersion'])el(id).replaceChildren()
+ for(const id of ['statsMode','statsVersion'])el(id).disabled=false
+ statsPending=false;statsTarget=null
+}
+function fetchStats(page=0,game=null,target=null){
+ if(statsPending||!el('matchStats').open||el('matchStats').classList.contains('hidden'))return
+ statsTarget=target
+ statsPending=sendNetMsg({type:'STATS',mode:el('statsMode').value,version:el('statsVersion').value,page,game})
+ if(statsPending){
+   el('statsStatus').textContent='Загрузка…'
+   for(const id of ['statsMode','statsVersion'])el(id).disabled=true
+ }
+}
+function statsTable(box,head,rows){
+ const table=document.createElement('table')
+ for(const [i,row] of [head,...rows].entries()){
+   const tr=table.insertRow()
+   for(const text of row){
+     const cell=document.createElement(i?'td':'th')
+     cell.textContent=text;tr.append(cell)
+   }
+ }
+ box.append(table)
+}
+function statsJournal(j){
+ if(!j)return 'Партия не найдена'
+ const labels={ORB:'Сфера',INVOKE:'Invoke',TIMEOUT:'Время хода вышло',EXIT:'Выход',AIM:'Заряд',SHOOT:'Выстрел',RAZE:'Shadowraze',BLAST:'Wraithfire Blast',REQUIEM:'Requiem'}
+ for(const skill of [...Object.values(HERO_SKILLS).flat(),...Object.values(INVOKER_RECIPES)])if(skill.name)labels[skill.id]=skill.name
+ const lines=[]
+ if(j.ban)lines.push('Бан — '+HERO_BASE[j.ban].name)
+ for(const spells of Object.values(j.spells||{}))lines.push('Invoker · '+spells.map(id=>labels[id]).join(', '))
+ j.moves.forEach(([side,id,a,b,c,d],i)=>{
+   const action=id==='MOVE'?cellName(a,b)+' → '+cellName(c,d):(labels[id]||id)+' '+(b!=null?cellName(a,b):a??'')
+   lines.push((i+1)+'. '+(side==='w'?'Белые':'Чёрные')+' · '+action)
+ })
+ if(j.truncated)lines.push('Журнал ограничен 2048 действиями')
+ lines.push(({quit:'Сдача',clock:'Время истекло',disconnect:'Отключение',combat:'Победа в бою'})[j.reason]||'Завершено')
+ return lines.join('\n')
+}
+function showStats(m){
+ if(el('matchStats').classList.contains('hidden'))return
+ statsPending=false
+ for(const id of ['statsMode','statsVersion'])el(id).disabled=false
+ el('statsStatus').textContent=m.failed||m.busy?'Попробуй обновить ещё раз.':''
+ if(m.failed||m.busy)return
+ if(m.game){
+   if(statsTarget)statsTarget.textContent=statsJournal(m.journal)
+   statsTarget=null;return
+ }
+ el('statsVersion').replaceChildren(...m.versions.map(v=>new Option('Баланс '+v,v)))
+ el('statsVersion').value=m.version
+ const hero=k=>HERO_BASE[k]?.name||k
+ const percent=(n,t)=>(100*n/t).toFixed(1)+'%'
+ const box=el('statsSummary')
+ if(m.summary){
+   box.replaceChildren()
+   const totals=new Map(),pairs=new Map()
+   let games=0,whites=0
+   for(const {white,black,total,wins} of m.summary){
+     games+=total;whites+=wins
+     for(const [key,n] of [[white,wins],[black,total-wins]]){
+       const x=totals.get(key)||{n:0,w:0}
+       x.n+=total;x.w+=n;totals.set(key,x)
+     }
+     const [a,b]=[white,black].sort(),key=a+'-'+b
+     const x=pairs.get(key)||{a,b,n:0,w:0}
+     x.n+=total;x.w+=a===white?wins:total-wins;pairs.set(key,x)
+   }
+   if(!games){box.textContent='Завершённых партий пока нет.'}
+   else{
+     box.textContent='Матчей — '+games+' · Победы белых '+percent(whites,games)
+     statsTable(box,['Герой','Игр','Побед','Винрейт'],[...totals].sort((a,b)=>b[1].w/b[1].n-a[1].w/a[1].n).map(([key,x])=>[hero(key),x.n,x.w,percent(x.w,x.n)]))
+     const title=document.createElement('h3');title.textContent='Личные встречи';box.append(title)
+     statsTable(box,['Пара героев','Счёт','Игр'],[...pairs.values()].map(x=>[hero(x.a)+' / '+hero(x.b),x.w+' : '+(x.n-x.w),x.n]))
+   }
+ }
+ const list=el('statsMatches');list.replaceChildren()
+ if(m.list.length){
+   const title=document.createElement('h3');title.textContent='Партии · нажми для просмотра ходов';list.append(title)
+ }
+ function button(root,text,fn){
+   const b=document.createElement('button');b.className='btn';b.textContent=text;b.onclick=fn;root.append(b)
+ }
+ for(const g of m.list){
+   const log=document.createElement('pre');log.hidden=true
+   button(list,new Date(g.played).toLocaleString('ru-RU')+' · '+formats[g.mode].name+(g.rated?' · MMR':'')+'\n○ '+hero(g.white)+' — ● '+hero(g.black)+' · '+(g.won?'1 : 0':'0 : 1'),()=>{
+     if(statsPending)return
+     log.hidden=!log.hidden
+     if(!log.hidden&&!log.textContent)fetchStats(0,g.id,log)
+   })
+   list.append(log)
+ }
+ const nav=document.createElement('div');nav.className='row';list.append(nav)
+ if(m.page)button(nav,'← Новее',()=>fetchStats(m.page-1))
+ if(m.more)button(nav,'Старее →',()=>fetchStats(m.page+1))
+}
 function createRoom(){sendNetMsg({type:'CREATE',format})}
 function joinRoom(){sendNetMsg({type:'JOIN',code:el('join-code-input').value.trim().toUpperCase()})}
 function leaveRoom(){if(mode==='online')sendNetMsg({type:'LEAVE'});else returnToLobby()}
@@ -985,6 +1112,7 @@ function resumeConnection(){
  probeTimer=setTimeout(expireConnection,3000)
 }
 function disconnected(code){
+   statsAccess(false);el('myTelegramId').textContent=''
    socket=null
    clearTimeout(loginTimer);clearTimeout(probeTimer);probeTimer=null
    connected=false
@@ -1044,7 +1172,10 @@ function connect(){
      el('redeemStatus').textContent=m.text;
      return;
    }
+   if(m.type==='STATS')return showStats(m)
    if(m.type==='PROFILE'){
+     statsAccess(m.stats===true)
+     el('myTelegramId').textContent=m.telegramId?'Мой Telegram ID · '+m.telegramId:''
      clearTimeout(loginTimer);connected=true;retry=1000;verified=m.verified
      el('account').textContent=m.player.name+(verified?' · '+m.player.mmr+' MMR':' · без рейтинга')
      el('recent').textContent=m.history.map(g=>new Date(g.played).toLocaleDateString('ru-RU')+' · '+formats[g.mode].name+' · '+g.name+' · '+(g.won?'Победа':'Поражение')+(g.rated?(g.won?' +25':' −25'):'')).join('\n')||'Пока нет партий'
@@ -2806,6 +2937,8 @@ function endTurn(manual=false,skips=0) {
 
 // Режимы используют одни и те же правила боя.
 const el=id=>document.getElementById(id);
+el('matchStats').ontoggle=()=>fetchStats()
+for(const id of ['statsMode','statsVersion','reloadStats'])el(id)[id==='reloadStats'?'onclick':'onchange']=()=>fetchStats()
 const formats={
  T:{name:'TURBO',color:'#67e6bb',icon:'M14 1 4 14h7L9 23l11-14h-7z',sub:'15 с на ход · SF и WK',info:'Оба героя со всеми способностями. Без рейтинга.'},
  A:{name:'ALL PICK',color:'#88bfff',icon:'M5 2h14l-2 5H7zm2 7h10v6l3 5H4l3-5zm-4 13h18v2H3z',sub:'30 с на ход · Все герои',info:'Обычная партия без рейтинга. Ориентир — 10–20 минут.'},
