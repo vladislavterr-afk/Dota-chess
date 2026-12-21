@@ -65,8 +65,14 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  k.send({type:'BAN',key:'INV'})
  assert.equal((await w.read('ROOM')).ban,'INV')
  w.send({type:'PICK',hero:'LS'})
+ assert.match((await w.read('ERROR')).text,/соперник/)
  k.send({type:'PICK',hero:'PUDGE'})
- await w.read('ROOM')
+ assert.equal((await w.read('ROOM')).picks.b,'PUDGE')
+ k.send({type:'PICK',hero:'SF'})
+ assert.match((await k.read('ERROR')).text,/соперник/)
+ w.send({type:'PICK',hero:'PUDGE'})
+ assert.match((await w.read('ERROR')).text,/занят/)
+ w.send({type:'PICK',hero:'LS'})
  const match=(await w.read('ROOM')).state
  assert.equal(match.turn,'w')
  assert.equal(match.board[7][4].heroKey,'LS')
@@ -109,11 +115,11 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  const room=await mage.read('ROOM')
  enemy.send({type:'JOIN',code:room.code})
  await mage.read('ROOM');await enemy.read('ROOM')
+ enemy.send({type:'PICK',hero:'HW'})
+ await mage.read('ROOM');await enemy.read('ROOM')
  mage.send({type:'PICK',hero:'INV',spells:['SS','METEOR','GW','CS','TORNADO','FORGE']})
  assert.match((await mage.read('ERROR')).text,/4 или 5/)
  mage.send({type:'PICK',hero:'AM'})
- await mage.read('ROOM');await enemy.read('ROOM')
- enemy.send({type:'PICK',hero:'HW'})
  await mage.read('ROOM');await enemy.read('ROOM')
  mage.send({type:'ACTION',revision:0,payload:{type:'INSTANT',skill:'COUNTER'}})
  const own=(await mage.read('ROOM')).state
@@ -770,8 +776,9 @@ test('Invoker accepts only four or five distinct known recipes',()=>{
 })
 test('Invoker starts with the first two picks, and can only invoke and cast selected spells',()=>{
  const w=['CS','TORNADO','FORGE','ALACRITY'],b=['GW','SS','ICEWALL','METEOR','FORGE']
- const g=engine('R',{w:'INV',b:'INV'},'',{w,b})
- const white=g.state.board[7][4],black=g.state.board[0][4]
+ const g=engine('R',{w:'INV',b:'AM'},'',{w})
+ const other=engine('R',{w:'AM',b:'INV'},'',{b})
+ const white=g.state.board[7][4],black=other.state.board[0][4]
  assert.deepEqual(white.invoked,w.slice(0,2))
  assert.deepEqual(black.invoked,b.slice(0,2))
  const play=(payload,ok=true)=>{
@@ -802,5 +809,14 @@ test('Blink is usable again on the third own turn',()=>{
   move(1,i,2,i)
   cast('BLINK',7,4,i===2)
   if(i<2)move(6,i,5,i)
+ }
+})
+
+test('Duplicate heroes are rejected by the engine in every match format',()=>{
+ for(const format of ['R','A','T']){
+   for(const hero of ['INV','AM','HW','PUDGE','LS','SF','WK']){
+     assert.equal(engine(format,{w:hero,b:hero},'').state,undefined)
+   }
+   assert.equal(engine(format,{w:'WK',b:'SF'},'').state.turn,'w')
  }
 })

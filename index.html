@@ -330,7 +330,10 @@ summary{cursor:pointer;color:#dae4f6}
 #result{background:#222c39;text-align:center;padding:10px;border-radius:8px;font-size:14px}
 #history{white-space:pre-line}
 #screen-pick .btn{margin-top:10px}
-.hero-card[aria-disabled=true]{opacity:.38;pointer-events:none}
+.hero-card[aria-disabled=true]{opacity:.48;pointer-events:none}
+.hero-card.picked[aria-disabled=true]{opacity:1}
+.hero-card.picked .sub{display:none}
+.hero-card.picked::after{content:"Чёрные";font-size:11px;color:#ffd183}
 
 #social,#breakDialog{background:var(--panel);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:13px}
 #social{position:relative;padding:4px}
@@ -853,7 +856,7 @@ let mode = "online";
 let mySide = "w";
 let roomCode = "";
 let picks = { w: null, b: null };
-let hotseatPickTurn = "w";
+let paired=false;
 let loadouts={};
 
 let state = null;
@@ -915,7 +918,7 @@ function returnToLobby(){
  toggleFaces(false)
  el('breakDialog').close()
  el('spellDialog').close();loadouts={};
- mode='online';mySide='w';roomCode='';picks={w:null,b:null};ban=null
+ mode='online';mySide='w';roomCode='';paired=false;picks={w:null,b:null};ban=null
  state=selected=castSkill=labPlacement=null
  actionLock=queued=ranked=saved=thinking=invokerHelpOpen=false
  pauseUntil=lastPauseSync=0
@@ -1039,15 +1042,14 @@ function connect(){
    }
    if(m.type!=='ROOM')return
    queued=false;lockLobby(false);choose(m.format)
-   mySide=m.side;roomCode=m.code;picks=m.picks;ban=m.ban;ranked=m.rated
+   paired=m.paired;mySide=m.side;roomCode=m.code;picks=m.picks;ban=m.ban;ranked=m.rated
    el('screen-lobby').classList.add('hidden')
    if(!m.state){
      el('screen-pick').classList.remove('hidden')
      el('room-share-area').classList.remove('hidden')
      el('display-room-code').textContent=ranked?'Ranked':roomCode
-     el('conn-status').textContent=m.paired?'Соперник найден · 90 с на выбор':'Отправь код другу'
-     for(const key of Object.keys(HERO_BASE))el('card-'+key).classList.toggle('picked',key===picks[mySide])
-     contactList('invite',m.paired?[]:contacts,'Пригласить · ','INVITE');draft();updatePickUI();applyStaticAssets();return
+     el('conn-status').textContent=paired?(picks.b?'90 с на выбор белых':'90 с на выбор чёрных'):'Отправь код другу'
+     contactList('invite',m.paired?[]:contacts,'Пригласить · ','INVITE');draft();applyStaticAssets();return
    }
    el('spellDialog').close();
    if(!state||state.turn!==m.state.turn||actionLock||m.state.paused){selected=null;castSkill=null}
@@ -1099,7 +1101,7 @@ function toggleTools(show=el('labTools').classList.contains('hidden')){
 }
 function labOptions(){
   const type=el('spawnType').value;
-  const options=type==='hero'?Object.entries(HERO_BASE).map(([k,h])=>[k,h.name]):
+  const options=type==='hero'?Object.entries(HERO_BASE).filter(([k])=>k!==picks.w).map(([k,h])=>[k,h.name]):
     type==='dummy'?[['D','Бессмертный']]:Object.entries({P:'Пешка',N:'Конь',B:'Слон',R:'Ладья',Q:'Ферзь'});
   el('spawnUnit').replaceChildren(...options.map(([k,name])=>new Option(name,k)));
 }
@@ -1123,6 +1125,7 @@ function placeLab(r,c){
   }else{
     if(target || isWallAt(r,c)){state.log='Клетка занята. Выбери свободную.';renderAll();return}
     if(type==='hero'){
+      if(key===picks.w)return;
       const old=getHero('b');
       if(old)state.board[old.r][old.c]=null;
       state.board[r][c]=createPiece('b','H',key,labPlacement.spells);
@@ -1166,7 +1169,6 @@ function startHotseat() {
   loadouts={};
   mode = "hotseat";
   mySide = "w";
-  hotseatPickTurn = "w";
   picks = { w: null, b: null };
   state = null;
   selected = null;
@@ -1175,7 +1177,7 @@ function startHotseat() {
   pendingActionId = null;
   document.getElementById("screen-lobby").classList.add("hidden");
   document.getElementById("screen-pick").classList.remove("hidden");
-  document.getElementById("pick-turn-label").innerText = "Игрок 1 (Белые) — выбери героя:";
+  draft();
   applyStaticAssets();
 }
 
@@ -1212,9 +1214,11 @@ function chooseSpells(confirm,initial=[]){
 function pickHero(heroKey,spells) {
   if(state)return;
 
+  const side=mode==='hotseat'?(picks.b?'w':'b'):mySide;
+  if(mode==='online'&&!paired)return;
   if(format==='R'&&ban===null){sendBan(heroKey);return}
-  if(!allowed(heroKey))return;
-  const side=mode==='hotseat'?hotseatPickTurn:mySide;
+  if(mode!=='lab' && side!==(picks.b?'w':'b'))return;
+  if(!allowed(heroKey)||heroKey===picks.b)return;
   if(heroKey==='INV'&&!validSpells(spells)){
     return chooseSpells(ids=>pickHero('INV',ids),loadouts[side]);
   }
@@ -1227,30 +1231,14 @@ function pickHero(heroKey,spells) {
     picks={w:heroKey,b:null};
     resetLab();return;
   }
-  if(mode==='bot'){
-    picks={w:heroKey,b:heroKey==='SF'?'WK':heroKey==='WK'?'SF':Math.random()<.5?'SF':'WK'};
-    initMatch();return;
-  }
-
-  if (mode === "hotseat") {
-    picks[hotseatPickTurn] = heroKey;
-    if (hotseatPickTurn === "w") {
-      hotseatPickTurn = "b";
-      document.getElementById("pick-turn-label").innerText = "Игрок 2 (Чёрные) — выбери героя:";
-      document.getElementById("pick-status").innerText = "Белые выбрали " + HERO_BASE[heroKey].name;
-    } else {
-      initMatch();
-    }
+  if(mode==='hotseat'||mode==='bot'){
+    picks[side]=heroKey;
+    if(side==='b')draft();
+    else initMatch();
     return;
   }
 
   sendNetMsg({type:'PICK',hero:heroKey,spells});
-}
-
-function updatePickUI() {
-  const wTxt = picks.w ? HERO_BASE[picks.w].name : "выбирает...";
-  const bTxt = picks.b ? HERO_BASE[picks.b].name : "выбирает...";
-  document.getElementById("pick-status").innerText = `⚪ Белые: ${wTxt} | ⚫ Чёрные: ${bTxt}`;
 }
 
 // ==========================================
@@ -1293,7 +1281,7 @@ function createPiece(color, type, heroKey = null, spells=loadouts[color]) {
 }
 
 function initMatch() {
-  if(!allowed(picks.w)||(mode!=='lab'&&!allowed(picks.b)))return;
+  if(!allowed(picks.w)||(mode!=='lab'&&(!allowed(picks.b)||picks.w===picks.b)))return;
   tickStart=performance.now();
   const board = Array.from({ length: 8 }, () => Array(8).fill(null));
   const order = ["R", "N", "B", "Q", "H", "B", "N", "R"];
@@ -2616,7 +2604,7 @@ const el=id=>document.getElementById(id);
 const formats={
  T:{name:'TURBO',color:'#67e6bb',icon:'M14 1 4 14h7L9 23l11-14h-7z',sub:'15 с на ход · SF и WK',info:'Оба героя со всеми способностями. Без рейтинга.'},
  A:{name:'ALL PICK',color:'#88bfff',icon:'M5 2h14l-2 5H7zm2 7h10v6l3 5H4l3-5zm-4 13h18v2H3z',sub:'30 с на ход · Все герои',info:'Обычная партия без рейтинга. Ориентир — 10–20 минут.'},
- R:{name:'RANKED',color:'#ffd183',icon:'M2 5l5 5 5-8 5 8 5-5-3 13H5zm3 15h14v2H5z',sub:RANKED_MINUTES+' мин каждому · Бан и выбор',info:'Чёрные могут исключить одного героя. Автоподбор через Telegram · ±25 MMR. По коду — без рейтинга.'}
+ R:{name:'RANKED',color:'#ffd183',icon:'M2 5l5 5 5-8 5 8 5-5-3 13H5zm3 15h14v2H5z',sub:RANKED_MINUTES+' мин каждому · Бан и выбор',info:'Чёрные могут исключить героя и выбирают первыми. Автоподбор через Telegram · ±25 MMR. По коду — без рейтинга.'}
 };
 let format='T', ban=null, saved=false, thinking=false, tickStart=0, busy=false;
 const storageKey='dc.profile.2';
@@ -2653,13 +2641,22 @@ function allowed(key){
  return Object.hasOwn(HERO_BASE,key) && (format!=='T'||key==='SF'||key==='WK') && (format!=='R'||(ban!==null&&key!==ban));
 }
 function draft(){
- const waiting=false;
+ const waiting=mode==='online'&&!paired;
  const banning=format==='R'&&ban===null;
- const mayBan=banning&&mySide==='b'&&!waiting;
- el('skip').classList.toggle('hidden',!mayBan);
- for(const key of Object.keys(HERO_BASE))el('card-'+key).setAttribute('aria-disabled',String(waiting||(!mayBan&&!allowed(key))));
- el('pick-turn-label').textContent=waiting?'Ожидаем ведущего…':banning?(mayBan?'Кого исключить для обоих игроков?':'Чёрные выбирают бан…'):
- (ban?'Бан — '+HERO_BASE[ban].name+'. ':'')+'Выбери героя '+(mySide==='w'?'за белых':'за чёрных');
+ const turn=picks.b?'w':'b';
+ const mine=!waiting&&(mode==='hotseat'||mySide===turn);
+ el('skip').classList.toggle('hidden',!(banning&&mine));
+ for(const key of Object.keys(HERO_BASE)){
+   const card=el('card-'+key);
+   card.classList.toggle('picked',key===picks.b);
+   card.setAttribute('aria-disabled',String(!mine||key===picks.b||(!banning&&!allowed(key))));
+ }
+ const side=turn==='b'?'чёрных':'белых';
+ el('pick-turn-label').textContent=waiting?'Ждём второго игрока':
+   banning?(mine?'Кого исключить для обоих игроков?':'Чёрные выбирают бан…'):
+   mine?'Выбери героя за '+side:turn==='b'?'Чёрные выбирают героя…':'Белые выбирают героя…';
+ el('pick-status').textContent=(ban?'Бан — '+HERO_BASE[ban].name+'. ':'')+
+   (picks.b?(mode==='bot'?'Бот выбрал ':'Чёрные выбрали ')+HERO_BASE[picks.b].name+'. Герой занят.':'Чёрные выбирают первыми. Белые ходят первыми.');
 }
 function sendBan(key){
  if(format!=='R'||mySide!=='b'||ban!==null)return;
@@ -2668,7 +2665,8 @@ function sendBan(key){
 function startBot(){
  if(format==='R'||busy)return;
  startHotseat();mode='bot';
- el('pick-turn-label').textContent='Выбери героя за белых · Бот играет за чёрных';
+ picks.b=Math.random()<.5?'SF':'WK';
+ draft();
 }
 function record(){
  if(saved)return;

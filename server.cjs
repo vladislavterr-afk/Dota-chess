@@ -147,7 +147,7 @@ async function start(db,origin,token){
      if(only && only!==side)continue
      const ws=online.get(r[side])
      if(!ws)continue
-     const picks=r.game?r.picks:{[side]:r.picks[side]}
+     const picks=r.picks
      let visible=view
      if(view){
        const board=view.state.board.map(row=>row.map(p=>{
@@ -282,13 +282,17 @@ async function start(db,origin,token){
    const side=r.w===id?'w':'b'
    if(!r.game){
      if(m.type==='LEAVE')return cancel(r)
+     if(!r.b)return error(ws,'Дождись соперника.')
      const valid=k=>['SF','WK','INV','LS','PUDGE','AM','HW'].includes(k)
      if(r.format==='R'&&r.ban===null){
        if(side==='b'&&m.type==='BAN'&&(m.key===''||valid(m.key)))r.ban=m.key
      }else if(m.type==='PICK'&&valid(m.hero)&&m.hero!==r.ban&&(r.format!=='T'||['SF','WK'].includes(m.hero))){
+       if(side!==(r.picks.b?'w':'b'))return error(ws,'Сейчас выбирает соперник.')
+       if(m.hero===r.picks.b)return error(ws,'Этот герой уже занят чёрными.')
        if(m.hero==='INV'&&!engine.validSpells(m.spells))return error(ws,'Выбери 4 или 5 разных заклинаний Инвокера.')
        r.loadouts[side]=m.hero==='INV'?m.spells:undefined
        r.picks[side]=m.hero
+       if(side==='b')r.deadline=Date.now()+90000
        r.skins[side]=ws.equipped?.[m.hero]||null
        if(r.picks.w&&r.picks.b)r.game=engine(r.format,r.picks,r.ban,r.loadouts)
      }
