@@ -155,6 +155,10 @@ async function start(db,origin,token){
          if(p.color!==side && p.invis>0)return null
          if(p.type==='H' && r.skins[p.color])p={...p,skin:r.skins[p.color]}
          if(p.color===side)return p
+         if(p.heroKey==='INV'){
+           const {spells,mana,...publicHero}=p
+           return publicHero
+         }
          if(p.heroKey==='HW'){
            const {shot,mana,...publicHero}=p
            return publicHero
@@ -177,7 +181,7 @@ async function start(db,origin,token){
  function create(w,format,b=null){
    let code
    do{code=randomBytes(4).toString('hex').toUpperCase()}while(rooms.has(code))
-   const r={w,b,format,code,id:randomUUID(),rated:!!b,ban:null,picks:{},skins:{},deadline:Date.now()+(b?90000:600000)}
+   const r={w,b,format,code,id:randomUUID(),rated:!!b,ban:null,picks:{},loadouts:{},skins:{},deadline:Date.now()+(b?90000:600000)}
    rooms.set(code,r);active.set(w,r)
    if(b)active.set(b,r)
    sync(r)
@@ -282,9 +286,11 @@ async function start(db,origin,token){
      if(r.format==='R'&&r.ban===null){
        if(side==='b'&&m.type==='BAN'&&(m.key===''||valid(m.key)))r.ban=m.key
      }else if(m.type==='PICK'&&valid(m.hero)&&m.hero!==r.ban&&(r.format!=='T'||['SF','WK'].includes(m.hero))){
+       if(m.hero==='INV'&&!engine.validSpells(m.spells))return error(ws,'Выбери 4 или 5 разных заклинаний Инвокера.')
+       r.loadouts[side]=m.hero==='INV'?m.spells:undefined
        r.picks[side]=m.hero
        r.skins[side]=ws.equipped?.[m.hero]||null
-       if(r.picks.w&&r.picks.b)r.game=engine(r.format,r.picks,r.ban)
+       if(r.picks.w&&r.picks.b)r.game=engine(r.format,r.picks,r.ban,r.loadouts)
      }
    }else{
      if(m.type==='FACE'){

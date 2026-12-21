@@ -13,7 +13,6 @@ function section(start,end) {
   return html.slice(i,j)
 }
 const rules=[
- section('const FILES =','let mode ='),
  section('function createPiece','function syncState'),
  section('function getHero','function activeControlSide'),
  section('function isWallAt','function renderAll'),
@@ -25,7 +24,8 @@ const rules=[
  section('function resumeMatch','function matchUI')
 ].join('\n')
 fs.writeFileSync('engine.cjs',`"use strict";
-module.exports=function game(format,picks,ban){
+${section('const FILES =','let mode =')}
+module.exports=function game(format,picks,ban,loadouts={}){
  let state, tickStart, pauseUntil=0, selected, castSkill, actionLock, animation
  const mode='server'
  const noop=()=>{}, syncState=noop, renderAll=noop, showGameScreen=noop,
@@ -72,4 +72,5 @@ module.exports=function game(format,picks,ban){
    }
  }
 }
+module.exports.validSpells=validSpells
 `)

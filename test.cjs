@@ -109,6 +109,8 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  const room=await mage.read('ROOM')
  enemy.send({type:'JOIN',code:room.code})
  await mage.read('ROOM');await enemy.read('ROOM')
+ mage.send({type:'PICK',hero:'INV',spells:['SS','METEOR','GW','CS','TORNADO','FORGE']})
+ assert.match((await mage.read('ERROR')).text,/4 или 5/)
  mage.send({type:'PICK',hero:'AM'})
  await mage.read('ROOM');await enemy.read('ROOM')
  enemy.send({type:'PICK',hero:'HW'})
@@ -501,7 +503,7 @@ test('Blink jumps exactly two cells in eight directions, never onto units or wal
    cast('BLINK',r,c)
    assert.equal(board[r][c],hero)
    assert.equal(hero.mana,160)
-   assert.equal(hero.cds.BLINK,4)
+   assert.equal(hero.cds.BLINK,3)
    assert.equal(g.state.turn,'b')
  }
 })
@@ -554,7 +556,8 @@ test('Mana Break grants mana but no attack for a summoned Forge Spirit',()=>{
  const {board,move,instant,cast}=duel('AM','INV')
  const hero=board[7][4]
  board[5][4]=board[0][4];board[0][4]=null
- board[5][4].invoked=['FORGE']
+ board[5][4].spells=['FORGE','SS','METEOR','GW']
+ board[5][4].invoked=['FORGE','SS']
  board[6][4]=null;move(6,0,5,0)
  instant('FORGE')
  cast('MANA_BREAK',6,4)
@@ -755,4 +758,49 @@ test('A side with only an ability available still gets its turn',()=>{
  instant('ROT')
  assert.equal(pudge.rot,1)
  assert.equal(g.state.turn,'w')
+})
+
+test('Invoker accepts only four or five distinct known recipes',()=>{
+ const four=['GW','METEOR','CS','FORGE']
+ assert.ok(engine.validSpells(four))
+ assert.ok(engine.validSpells([...four,'SS']))
+ for(const bad of [undefined,null,'GW',four.slice(1),[...four,'GW'],[...four,'__proto__'],[...four,'SS','TORNADO']]){
+   assert.equal(engine.validSpells(bad),false)
+ }
+})
+test('Invoker starts with the first two picks, and can only invoke and cast selected spells',()=>{
+ const w=['CS','TORNADO','FORGE','ALACRITY'],b=['GW','SS','ICEWALL','METEOR','FORGE']
+ const g=engine('R',{w:'INV',b:'INV'},'',{w,b})
+ const white=g.state.board[7][4],black=g.state.board[0][4]
+ assert.deepEqual(white.invoked,w.slice(0,2))
+ assert.deepEqual(black.invoked,b.slice(0,2))
+ const play=(payload,ok=true)=>{
+   const revision=g.state.revision
+   g.play(g.state.turn,{type:'ACTION',revision,payload})
+   assert.equal(g.state.revision,revision+Number(ok))
+ }
+ for(const orb of 'QWE')play({type:'ORB',orb})
+ play({type:'INVOKE'},false)
+ for(const orb of 'EEE')play({type:'ORB',orb})
+ play({type:'INVOKE'},false)
+ assert.deepEqual(white.invoked,w.slice(0,2))
+ for(const orb of 'EEQ')play({type:'ORB',orb})
+ play({type:'INVOKE'})
+ assert.deepEqual(white.invoked,['FORGE','CS'])
+ assert.deepEqual(white.spells,w)
+ assert.deepEqual(black.spells,b)
+ white.invoked=['GW','SS','ICEWALL']
+ play({type:'INSTANT',skill:'GW'},false)
+ play({type:'CAST',skill:'SS',r:6,c:4},false)
+ play({type:'ICEWALL',direction:'up'},false)
+ assert.equal(white.mana,350)
+})
+test('Blink is usable again on the third own turn',()=>{
+ const {cast,move}=duel('AM','LS')
+ cast('BLINK',5,4)
+ for(let i=0;i<3;i++){
+  move(1,i,2,i)
+  cast('BLINK',7,4,i===2)
+  if(i<2)move(6,i,5,i)
+ }
 })
