@@ -417,6 +417,37 @@ summary{cursor:pointer;color:#dae4f6}
 #spellDialog footer{position:sticky;bottom:0;background:#161d2a;padding-top:4px}
 #spellDialog footer button{padding:10px 4px;font-size:13px}
 #spellDialog header button{background:none;color:#d9bcff;border:0;font-size:13px;cursor:pointer;padding:5px}
+
+#heroBookBtn{background:#242c44;border-color:#475c8c;color:#c6dbff}
+#heroBookBtn svg{vertical-align:-3px;margin-right:5px}
+#heroBook{margin:auto;width:min(480px,96vw);max-width:none;height:min(880px,94dvh);max-height:96dvh;padding:0;background:#121924;color:#f3f6ff;border:1px solid #46546b;border-radius:18px;overflow:hidden}
+#heroBook[open]{display:flex;flex-direction:column}
+#heroBook::backdrop{background:#030711dc}
+body:has(#heroBook[open]){overflow:hidden}
+#heroBook header{display:flex;align-items:center;justify-content:space-between;padding:7px 12px 3px}
+#heroBook h2{margin:0;font-size:17px}
+#heroBook button{cursor:pointer;background:none;color:#c6dbff;border:0;font-weight:600}
+#heroBook header button{padding:11px 4px;font-size:14px}
+#bookRoster{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;padding:3px 9px 10px;border-bottom:1px solid #354054}
+#bookRoster button{padding:2px;border:2px solid transparent;border-radius:11px;min-width:0}
+#bookRoster button[aria-pressed=true]{border-color:var(--hero)}
+#bookRoster img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:7px}
+#bookPage{overflow:auto;overscroll-behavior:contain;padding:14px;line-height:1.42;font-size:14px;color:#d6dfed;background:linear-gradient(var(--tint),transparent 150px)}
+#bookPage h3{text-align:left;font-size:23px;color:var(--hero);margin:0 0 4px}
+#bookPage dl{display:grid;grid-template-columns:repeat(4,1fr);background:#233045;padding:10px 0;border-radius:10px;text-align:center;margin:12px 0}
+#bookPage dl div+div{border-left:1px solid #415069}
+#bookPage dt{font-size:11px}#bookPage dd{font-size:18px;color:white;font-weight:700;margin:0}
+#bookPage table{border-collapse:collapse;width:100%;font-size:inherit;color:inherit}
+#bookPage caption{text-align:left;color:#afbed5;font-size:12px;padding:2px 0 8px}
+#bookPage tr{border-top:1px solid #354054}
+#bookPage td,#bookPage th{vertical-align:top;padding:12px 0;text-align:left}
+#bookPage th{width:47px}#bookPage th img,#bookPage th i{display:block;width:38px;height:38px;object-fit:cover;border-radius:9px}
+#bookPage th i{font:24px/38px sans-serif;text-align:center;background:#29354a;color:var(--hero)}
+#bookPage h4{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;font-size:15px;color:var(--hero);margin-bottom:4px}
+#bookPage small{margin-left:auto;color:#c5d5ef;font-size:12px;font-weight:500}
+#bookPage code{padding:1px 5px;background:#333e56;color:#fff;border-radius:4px;font-size:13px}
+#bookPage aside{border-left:3px solid var(--hero);background:#202b3d;padding:10px 12px;border-radius:0 8px 8px 0}
+#bookPage b{color:var(--hero)}
 </style>
 </head>
 <body>
@@ -432,6 +463,7 @@ summary{cursor:pointer;color:#dae4f6}
       <button class="btn btn-green hidden" id="queue" onclick="findGame()">Найти соперника · ±25 MMR</button>
       <button class="btn btn-primary" onclick="createRoom()">Создать онлайн-комнату</button>
       <button class="btn" id="tryHero" onclick="startLab()">◎ Испытать героя</button>
+      <button class="btn" id="heroBookBtn" onclick="openHeroBook()" aria-haspopup="dialog"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21"/></svg>Посмотреть персонажей</button>
       <button class="btn" id="bot" onclick="startBot()">Против бота</button>
       <button class="btn" id="local" onclick="startHotseat()">Вдвоём на одном экране</button>
       <div class="row">
@@ -594,6 +626,11 @@ summary{cursor:pointer;color:#dae4f6}
   </div>
 </div>
 
+<dialog id="heroBook" aria-labelledby="bookTitle">
+  <header><h2 id="bookTitle">Персонажи</h2><button autofocus onclick="el('heroBook').close()">Закрыть ×</button></header>
+  <nav id="bookRoster" aria-label="Выбор персонажа"></nav>
+  <div id="bookPage" tabindex="0" aria-live="polite"></div>
+</dialog>
 <dialog id="spellDialog" aria-labelledby="spellTitle">
   <header><h2 id="spellTitle">Invoker · <span id="spellCount" aria-live="polite"></span></h2><button id="spellPreset">Готовый набор</button></header>
   <p>Выбери ровно 4 заклинания на всю партию. Первые два сразу появятся на панели.</p>
@@ -1041,6 +1078,7 @@ function connect(){
      return react(mySide==='w'?'b':'w',m.id)
    }
    if(m.type!=='ROOM')return
+   el('heroBook').close();
    queued=false;lockLobby(false);choose(m.format)
    paired=m.paired;mySide=m.side;roomCode=m.code;picks=m.picks;ban=m.ban;ranked=m.rated
    el('screen-lobby').classList.add('hidden')
@@ -1070,6 +1108,124 @@ function copyRoomCode() {
 }
 
 let labPlacement=null;
+// Lobby guide. Read stats and spell recipes from the combat definitions.
+const HERO_GUIDE = {
+  "PUDGE": {
+    "color": "#ffb980",
+    "desc": "Притягивает врагов к себе. Особенно опасен, если соперник оставил героя без прикрытия.",
+    "tip": "Включи Rot перед хуком. Если враг окажется рядом, в конце хода он получит ещё 60 урона.",
+    "rows": [
+      ["Meat Hook", "pudge_meat_hook", "75 MP · КД 2", "Тянет врага по прямой или диагонали с расстояния до 3 клеток. Наносит 80 урона и оглушает на 1 ход. Линия должна быть свободна."],
+      ["Rot", "pudge_rot", "90 MP · КД 3", "Не тратит ход. В конце этого и следующего твоего хода все соседние враги получают по 60 урона."],
+      ["Dismember", "pudge_dismember", "125 MP · КД 5", "Притягивает одного врага в радиусе 2 клеток и сразу наносит 250 урона. Подходит и для целей вне прямой или диагонали."]
+    ]
+  },
+  "WK": {
+    "color": "#8fe1b1",
+    "desc": "Выдерживает много ударов, лечится за добивания и может вернуться в бой после гибели.",
+    "tip": "Держи 150 маны в запасе. Если потратить её на оглушение, воскрешение не сработает.",
+    "rows": [
+      ["Wraithfire Blast", "skeleton_king_hellfire_blast", "100 MP · КД 3", "Бьёт на 1–3 клетки только по горизонтали или вертикали. Наносит 150 урона и оглушает на 1 ход. Между вами не должно быть преград."],
+      ["Reincarnation", "skeleton_king_reincarnation", "150 MP · КД 6", "Когда способность готова, смертельный удар автоматически тратит ману и возвращает героя с 400 HP. В начале матча способность заблокирована. Следи за счётчиком на кнопке."],
+      ["Вампиризм", null, "Пассивно", "Когда король добивает врага обычной атакой и занимает его клетку, он восстанавливает до 100 HP."]
+    ]
+  },
+  "SF": {
+    "color": "#ff9487",
+    "desc": "Усиливает атаку за добивания. Может остановить сразу несколько врагов вокруг себя.",
+    "tip": "После первого добивания атака вырастет до 305. Этого уже хватит, чтобы забрать целую ладью одним ударом.",
+    "rows": [
+      ["Shadowraze", "nevermore_shadowraze1", "75 MP · КД 2", "Выбери клетку в 1–2 шагах по прямой или диагонали. Враг на ней получит 270 урона. Преграды перекрывают удар."],
+      ["Requiem of Souls", "nevermore_requiem", "150 MP · КД 3", "Соседние враги получают 150 урона и оглушение на 1 ход. Враги на расстоянии 2 клеток получают 80 урона без оглушения."],
+      ["Сбор душ", null, "Пассивно", "За добивание обычной атакой с занятием клетки получаешь +25 к атаке до конца партии. Предел — 380."]
+    ]
+  },
+  "HW": {
+    "color": "#c7e48b",
+    "desc": "Стреляет через всю доску. Пока Белка готовит выстрел, можно ходить другими фигурами.",
+    "tip": "Движение Белки или полученный урон отменяют зарядку. Оглушение сбрасывает накопленный урон до 180.",
+    "rows": [
+      ["Scurry", "hoodwink_scurry", "115 MP · КД 4", "На 2 хода можешь перемещаться до 2 клеток. Дальность атаки не растёт. Ход сохраняется, но мана не восстанавливается 3 хода."],
+      ["Sharpshooter", "hoodwink_sharpshooter", "125 MP · КД 2", "Начни скрытую зарядку без траты хода. Сразу доступно 180 урона. Каждый следующий ход добавляет 50, максимум — 450."],
+      ["Выстрел", null, "Без доплаты", "Нажми «Выстрел» и выбери врага на свободной прямой или диагонали. После выстрела начнётся перезарядка."]
+    ]
+  },
+  "AM": {
+    "color": "#c3a6ff",
+    "desc": "Становится сильнее, добивая фигуры. Перед прыжком проверь, кто сможет ударить в ответ.",
+    "tip": "Начни с коня или слона. У них по 200 HP, так что стартовых 210 атаки хватит для Mana Break.",
+    "rows": [
+      ["Mana Break", "antimage_mana_break", "55 MP · Без КД", "Добей соседнюю фигуру, если хватает атаки. Бонус навсегда в этой партии — от 30 до 70 атаки и от 40 до 100 маны. Запас маны растёт до 500. Дух не даёт атаки. Добивание завершает ход."],
+      ["Blink", "antimage_blink", "60 MP · КД 3", "Прыгни ровно на 2 клетки по прямой или диагонали через преграды. Клетка приземления должна быть свободной."],
+      ["Counterspell", "antimage_counterspell", "80 MP · КД 4", "До удара поставь скрытый щит, чтобы отразить первый удар. После удара выбери «Вернуть HP», чтобы вылечить половину последнего урона. Оба варианта сохраняют ход и делят один КД."]
+    ]
+  },
+  "LS": {
+    "color": "#ffa47b",
+    "desc": "Сильно бьёт вблизи. Может спрятаться в фигуре, чтобы пережить ответный ход.",
+    "tip": "Выйди из врага до конца следующего своего хода, иначе потеряешь 247 HP. В своей фигуре штрафа нет.",
+    "rows": [
+      ["Rage", "life_stealer_rage", "120 MP · КД 4", "На 2 хода атака растёт до 455. Ходи и бей до 2 клеток, в том числе буквой Г. Ход сохраняется. Мана не растёт 3 хода."],
+      ["Infest", "life_stealer_infest", "100 MP · КД 4", "Вселись в свою или чужую фигуру в радиусе 2 клеток. Вход сохраняет ход. Атаковать изнутри нельзя. Чужую фигуру можно сдвинуть на 1 клетку. В героев вселяться нельзя."],
+      ["Выход", null, "Тратит ход", "Выход стоит ход. Своя фигура погибает. Враг с 350 HP или меньше тоже погибает. Rage порог не меняет. Иначе враг теряет 50 HP и пропускает ход. Выбери свободную клетку рядом или в 2 шагах по открытой прямой или диагонали."],
+      ["Вампиризм", null, "Пассивно", "За убийство обычной атакой восстанавливаешь до 74 HP."]
+    ]
+  },
+  "INV": {
+    "color": "#efc599",
+    "desc": "Маг с конструктором заклинаний. Выбери 4 из 8 перед партией. Первые два сразу будут на панели.",
+    "tip": "Для первой партии попробуй Sun Strike, Chaos Meteor, Tornado и Ghost Walk. Последний поможет уйти от удара.",
+    "rows": [
+      ["Сферы и Invoke", "invoker_quas", "Без траты хода", "Q — Quas, W — Wex, E — Exort. Нажми три сферы по рецепту в любом порядке, затем Invoke. Новое заклинание займёт первый слот, прежнее первое сдвинется во второй. Ход сохраняется."],
+      ["EEE", "invoker_sun_strike", "Скрыто отметь клетку в радиусе 4. В конце хода противника враг на этой клетке получит 280 урона."],
+      ["EEW", "invoker_chaos_meteor", "Выбери направление. Метеор пройдёт 3 клетки, нанесёт врагам 220 урона и подожжёт их ещё на 2 раза по 50."],
+      ["QWW", "invoker_wex", "Вихрь проходит 4 клетки по выбранной линии. Каждый враг на пути получает 140 урона и оглушение на 1 ход."],
+      ["QQQ", "invoker_cold_snap", "Оглуши одного видимого врага в радиусе 4 клеток на 1 ход. Другие фигуры соперника могут ходить."],
+      ["QQW", "invoker_ghost_walk", "Прячешься от соперника на 2 его хода. Активация не завершает ход. Атака раскрывает тебя."],
+      ["EWW", "invoker_alacrity", "Дай союзной фигуре +20% к атаке на 2 хода. После усиления можно сразу сделать ход или применить другое заклинание."],
+      ["EEQ", "invoker_forge_spirit", "Призови духа на свободную клетку впереди. Он ходит как пешка, имеет 100 HP и наносит 250 урона."],
+      ["EQQ", "invoker_ice_wall", "Выбери направление и поставь стену из 4 клеток. Фигура, которая попытается в неё войти, останется на месте и временно не сможет атаковать."]
+    ]
+  }
+};
+function openHeroBook(){
+  const roster=el('bookRoster');
+  if(!roster.childElementCount){
+    for(const key of Object.keys(HERO_GUIDE)){
+      const hero=HERO_BASE[key], button=document.createElement('button');
+      button.dataset.hero=key;
+      button.title=hero.name;
+      button.setAttribute('aria-label',hero.name);
+      button.innerHTML=`<img alt="" src="${assetUrl(hero.file)}">`;
+      button.onclick=()=>showHeroGuide(key);
+      roster.append(button);
+    }
+    showHeroGuide('PUDGE');
+  }
+  el('heroBook').showModal();
+}
+function showHeroGuide(key){
+  const book=el('heroBook'),page=el('bookPage'),hero=HERO_BASE[key],guide=HERO_GUIDE[key];
+  book.style.setProperty('--hero',guide.color);
+  book.style.setProperty('--tint',guide.color+'19');
+  for(const btn of el('bookRoster').children)btn.setAttribute('aria-pressed',String(btn.dataset.hero===key));
+  const stats=[['Здоровье',hero.hp],['Мана',hero.mana],['Атака',hero.atk],['Мана/ход','+'+hero.regen]];
+  const rows=guide.rows.map(([name,icon,cost,description])=>{
+    const recipe=INVOKER_RECIPES[name];
+    const skill=recipe || HERO_SKILLS[key]?.find(sp=>sp.name===name);
+    if(recipe)description=cost;
+    if(skill)cost=skill.mana+' MP · '+(skill.cd?'КД '+skill.cd:'Без КД');
+    const title=recipe?recipe.name+' <code>'+name+'</code>':name;
+    const image=icon?`<img alt="" src="${assetUrl(icon+'.png')}">`:'<i aria-hidden="true">✦</i>';
+    return `<tr><th aria-label="${recipe?.name||name}">${image}</th><td><h4>${title}<small>${cost}</small></h4>${description}</td></tr>`;
+  }).join('');
+  page.innerHTML=`<h3>${hero.name}</h3><p>${guide.desc}</p>
+    <dl>${stats.map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    <table><caption>MP — мана · КД — перезарядка в ходах</caption><tbody>${rows}</tbody></table>
+    <aside><b>Совет. </b>${guide.tip}</aside>`;
+  page.scrollTop=0;
+}
+
 function startLab(){
   if(busy)return;
   voices.stop();
