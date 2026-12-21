@@ -302,7 +302,7 @@ async function start(db,origin,token){
        if(Number.isSafeInteger(m.revision))m.revision+=r.privateActions?.[side]||0
        const before=r.game.state.revision
        r.game.play(side,m)
-       if(m.type==='ACTION' && m.payload?.type==='INSTANT' && ['COUNTER','AIM'].includes(m.payload.skill)){
+       if(r.game.state.turn===side && !r.game.state.winner && m.type==='ACTION' && m.payload?.type==='INSTANT' && ['COUNTER','AIM'].includes(m.payload.skill)){
          if(r.game.state.revision!==before){
            r.privateActions??={w:0,b:0}
            r.privateActions[side==='w'?'b':'w']++

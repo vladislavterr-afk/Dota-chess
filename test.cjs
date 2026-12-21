@@ -213,7 +213,7 @@ test('Infest follows the host, sacrifices it on exit and penalizes delay',()=>{
    if(exit) instant('EXIT')
    else move(5,2,4,2)
    assert.equal(board[exit?5:4][2],hero)
-   assert.equal(hero.hp,exit?660:440)
+   assert.equal(hero.hp,exit?740:493)
    assert.equal(g.state.turn,'b')
  }
 })
@@ -225,7 +225,7 @@ test('Destruction of the host releases the hero',()=>{
  move(6,0,5,0)
  move(5,3,6,4)
  assert.equal(board[6][4],hero)
- assert.equal(hero.hp,660)
+ assert.equal(hero.hp,740)
 })
 test('Rage grants two actions with extra mobility and damage, skips three mana ticks',()=>{
  const {board,move,instant}=duel()
@@ -261,7 +261,7 @@ test('Rage can attack all 16 reachable outer cells and heals on capture',()=>{
    move(4,4,r,c)
    assert.equal(queen.hp,400-455)
    assert.equal(board[r][c],hero)
-   assert.equal(hero.hp,466)
+   assert.equal(hero.hp,474)
  }
 })
 test('Black Lifestealer can hit Invoker on F2 from F4 under Rage',()=>{
@@ -300,14 +300,14 @@ test('Rage respects blockers, disarm and expiration',()=>{
  move(7,4,5,3,false)
 })
 test('Innate vampirism heals 10% of max HP even without Rage and never overheals',()=>{
- for(const [before,after] of [[350,416],[650,660],[660,660]]){
+ for(const [before,after] of [[350,424],[730,740],[740,740]]){
    const {g,board,move}=duel()
    const hero=board[7][4]
    hero.hp=before
    board[6][4]=board[1][4];board[1][4]=null
    move(7,4,6,4)
    assert.equal(hero.hp,after)
-   assert.equal(hero.maxHp,660)
+   assert.equal(hero.maxHp,740)
    assert.equal(hero.mana,255)
    if(before===after)assert.doesNotMatch(g.state.log,/Вампиризм/)
    else assert.ok(g.state.log.includes('+'+(after-before)+' HP'))
@@ -332,7 +332,7 @@ test('Vampirism ignores allied captures and Reincarnation, then heals on a hero 
  move(1,3,2,3)
  move(7,4,6,4)
  assert.equal(g.state.winner,'w')
- assert.equal(hero.hp,416)
+ assert.equal(hero.hp,424)
 })
 test('Hook respects blockers and range, pulls to adjacent diagonal and damages once',()=>{
  const {board,cast,instant,move}=duel('PUDGE','LS')
@@ -345,7 +345,7 @@ test('Hook respects blockers and range, pulls to adjacent diagonal and damages o
  cast('HOOK',4,1)
  assert.equal(board[6][3],enemy)
  assert.equal(board[4][1],null)
- assert.equal(enemy.hp,580)
+ assert.equal(enemy.hp,660)
  assert.equal(board[7][4].mana,175)
  assert.equal(enemy.stunned,1)
  move(6,3,5,3,false)
@@ -362,7 +362,7 @@ test('Dismember deals one hit, costs a turn and pulls one enemy within two cells
    board[0][4]=null;board[tr][tc]=null;board[r][c]=enemy
    cast('DISMEMBER',r,c)
    assert.equal(g.state.turn,'b')
-   assert.equal(enemy.hp,410)
+   assert.equal(enemy.hp,490)
    assert.equal(enemy.stunned,0)
    assert.equal(board[tr][tc],enemy)
    if(r!==tr||c!==tc)assert.equal(board[r][c],null)
@@ -371,7 +371,7 @@ test('Dismember deals one hit, costs a turn and pulls one enemy within two cells
    assert.equal(g.takeVoices().w.event,'dismember')
    move(1,0,2,0)
    cast('DISMEMBER',tr,tc,false)
-   assert.equal(enemy.hp,410)
+   assert.equal(enemy.hp,490)
  }
 })
 test('Dismember cannot overwrite a piece or wall, reach hidden targets or revive kills',()=>{
@@ -433,19 +433,24 @@ test('Rot ticks twice in the area around Pudge and spares allies',()=>{
  const enemy=board[0][4]
  board[0][4]=null;board[6][3]=enemy
  instant('ROT')
- assert.equal(enemy.hp,600)
+ assert.equal(enemy.hp,740)
+ assert.equal(board[7][4].mana,160)
+ assert.equal(board[7][4].atk,240)
+ instant('ROT',false)
+ move(6,2,5,2)
+ assert.equal(enemy.hp,680)
  assert.equal(board[6][4].hp,100)
  move(1,1,2,1)
  instant('ROT',false)
  move(6,0,5,0)
- assert.equal(enemy.hp,540)
+ assert.equal(enemy.hp,620)
  move(1,2,2,2)
  move(6,1,5,1)
- assert.equal(enemy.hp,540)
+ assert.equal(enemy.hp,620)
 })
 test('Infest penalty can end the match and cannot be skipped by clock timeout',()=>{
  const {g,board,move,cast}=duel()
- board[7][4].hp=220
+ board[7][4].hp=247
  cast('INFEST',6,4)
  move(6,0,5,0)
  move(1,0,2,0)
@@ -476,7 +481,7 @@ test('Mana Break requires a lethal adjacent hit and grants permanent growth',()=
    assert.equal(hero.atk,180+atk)
    assert.equal(hero.maxMana,220+mp)
    assert.equal(hero.mana,220-75+mp)
-   assert.equal(hero.cds.MANA_BREAK,3)
+   assert.equal(hero.cds.MANA_BREAK,2)
  }
 })
 test('Blink jumps exactly two cells in eight directions, never onto units or walls',()=>{
@@ -509,7 +514,7 @@ test('Counterspell reflects to the attacking piece and never costs the turn',()=
  assert.equal(g.state.turn,'w')
  move(6,0,5,0)
  move(6,3,7,4)
- assert.equal(hero.hp,660)
+ assert.equal(hero.hp,780)
  assert.equal(board[6][3],null)
  instant('RECOVER',false)
 })
@@ -522,11 +527,11 @@ test('Counterspell reflects spell damage to its caster or heals half of the last
    if(shield)instant('COUNTER')
    move(6,0,5,0)
    cast('RAZE',7,4)
-   assert.equal(sf.hp,shield?680:1000)
-   assert.equal(hero.hp,shield?660:340)
+   assert.equal(sf.hp,shield?730:1000)
+   assert.equal(hero.hp,shield?780:510)
    if(!shield){
      instant('RECOVER')
-     assert.equal(hero.hp,500)
+     assert.equal(hero.hp,645)
      assert.equal(hero.mana,140)
      assert.equal(g.state.turn,'w')
      instant('COUNTER',false)
@@ -540,7 +545,7 @@ test('An unused ward expires and the healing window lasts just one turn',()=>{
  instant('COUNTER')
  move(6,0,5,0);move(1,0,2,0)
  move(6,1,5,1);move(6,3,7,4)
- assert.equal(board[7][4].hp,460)
+ assert.equal(board[7][4].hp,580)
  move(6,2,5,2);move(1,2,2,2)
  instant('RECOVER',false)
 })
@@ -667,6 +672,7 @@ test('Cold Snap resets the charge and a stunned turn grants no extra damage',()=
  const {board,instant,move,cast}=duel('HW','INV')
  const hero=board[7][4]
  board[0][4].invoked=['CS']
+ board[3][4]=board[0][4];board[0][4]=null
  board[6][4]=board[1][4]=null
  instant('AIM')
  move(6,0,5,0);move(1,0,2,0)
@@ -675,6 +681,78 @@ test('Cold Snap resets the charge and a stunned turn grants no extra damage',()=
  assert.equal(hero.shot,180)
  cast('SHOOT',0,4,false)
  move(6,2,5,2);move(1,1,2,1)
+ cast('SHOOT',3,4)
+ assert.equal(board[3][4].hp,720)
+})
+
+test('Rot leaves the action for Hook, then damages its new neighbour twice',()=>{
+ const {g,board,instant,cast,move}=duel('PUDGE','INV')
+ const inv=board[0][4]
+ board[0][4]=board[6][4]=null
+ board[4][4]=inv
+ instant('ROT')
+ assert.equal(g.state.turn,'w')
+ assert.equal(board[7][4].cds.ROT,3)
+ cast('HOOK',4,4)
+ assert.equal(board[6][4],inv)
+ assert.equal(inv.hp,900-80-60)
+ assert.equal(g.state.turn,'b')
+ move(1,0,2,0)
+ move(6,0,5,0)
+ assert.equal(inv.hp,900-80-120)
+})
+test('Sharpshooter cooldown starts only on firing and expires on the second own turn',()=>{
+ const {board,instant,cast,move}=duel('HW','WK')
+ const h=board[7][4]
+ board[6][4]=board[1][4]=null
+ instant('AIM')
+ assert.ok(!h.cds.AIM)
  cast('SHOOT',0,4)
- assert.equal(board[0][4].hp,720)
+ assert.equal(h.cds.AIM,2)
+ move(1,0,2,0)
+ instant('AIM',false)
+ move(6,0,5,0)
+ move(1,1,2,1)
+ instant('AIM')
+ assert.equal(h.shot,180)
+})
+test('Cold Snap reaches four cells and Tornado has a four-turn cooldown',()=>{
+ const {board,cast}=duel('INV','LS')
+ const inv=board[7][4]
+ inv.invoked=['CS','TORNADO']
+ board[2][4]=board[0][4];board[0][4]=null
+ cast('CS',2,4,false)
+ cast('TORNADO',6,4)
+ assert.equal(inv.cds.TORNADO,4)
+})
+test('Ranked skips a completely stunned side without charging its clock or skipping a playable pawn',()=>{
+ for(const pawn of [false,true]){
+  const g=engine('R',{w:'WK',b:'LS'},'')
+  const s=g.state,b=s.board,king=b[7][4],ls=b[0][4],p=b[1][0]
+  b.forEach(row=>row.fill(null))
+  b[4][4]=king;b[2][4]=ls
+  if(pawn)b[1][0]=p
+  g.play('w',{type:'ACTION',revision:0,payload:{type:'CAST',skill:'BLAST',r:2,c:4}})
+  assert.equal(s.turn,pawn?'b':'w')
+  assert.equal(s.time.b,1200000)
+  assert.equal(ls.hp,590)
+  assert.equal(ls.stunned,1)
+  if(pawn)g.play('b',{type:'ACTION',revision:1,payload:{type:'MOVE',r1:1,c1:0,r2:2,c2:0}})
+  else assert.match(s.log,/пропускают/)
+  g.play('w',{type:'ACTION',revision:s.revision,payload:{type:'MOVE',r1:4,c1:4,r2:4,c2:5}})
+  assert.equal(s.turn,'b')
+  assert.equal(ls.stunned,0)
+ }
+})
+test('A side with only an ability available still gets its turn',()=>{
+ const {g,board,move,instant}=duel('WK','PUDGE')
+ const king=board[7][4],pudge=board[0][4]
+ board.forEach(row=>row.fill(null))
+ board[7][4]=king;board[0][0]=pudge
+ for(const [r,c] of [[0,1],[1,0],[1,1]])board[r][c]={type:'P',color:'b',hp:100,stunned:2}
+ move(7,4,6,4)
+ assert.equal(g.state.turn,'b')
+ instant('ROT')
+ assert.equal(pudge.rot,1)
+ assert.equal(g.state.turn,'w')
 })

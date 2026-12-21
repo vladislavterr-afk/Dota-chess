@@ -481,17 +481,17 @@ summary{cursor:pointer;color:#dae4f6}
       <div class="hero-card" id="card-LS" onclick="pickHero('LS')">
         <img data-asset="life_stealer.png" alt="Lifestealer">
         <div class="name">Lifestealer</div>
-        <div class="sub">660 HP | 350 ATK</div>
+        <div class="sub">740 HP | 350 ATK</div>
       </div>
       <div class="hero-card" id="card-PUDGE" onclick="pickHero('PUDGE')">
         <img data-asset="pudge.png" alt="Pudge">
         <div class="name">Pudge</div>
-        <div class="sub">900 HP | 215 ATK</div>
+        <div class="sub">900 HP | 240 ATK</div>
       </div>
       <div class="hero-card" id="card-AM" onclick="pickHero('AM')">
         <img data-asset="antimage.png" alt="Anti-Mage">
         <div class="name">Anti-Mage</div>
-        <div class="sub">660 HP | 180 ATK</div>
+        <div class="sub">780 HP | 180 ATK</div>
       </div>
       <div class="hero-card" id="card-HW" onclick="pickHero('HW')">
         <img data-asset="hoodwink.png" alt="Hoodwink">
@@ -755,9 +755,9 @@ const FILES = {
 
 const HERO_BASE = {
   HW: {name:"Hoodwink", hp:750, mana:325, regen:30, atk:180, file:FILES.HW},
-  AM: {name:"Anti-Mage", hp:660, mana:220, regen:25, atk:180, file:FILES.AM},
-  PUDGE: {name:"Pudge", hp:900, mana:250, regen:30, atk:215, file:FILES.PUDGE},
-  LS: {name:"Lifestealer", hp:660, mana:255, regen:25, atk:350, file:FILES.LS},
+  AM: {name:"Anti-Mage", hp:780, mana:220, regen:25, atk:180, file:FILES.AM},
+  PUDGE: {name:"Pudge", hp:900, mana:250, regen:30, atk:240, file:FILES.PUDGE},
+  LS: {name:"Lifestealer", hp:740, mana:255, regen:25, atk:350, file:FILES.LS},
   INV: { name: "Invoker", hp: 900, mana: 350, regen: 40, atk: 180, file: FILES.INV },
   SF:  { name: "Shadow Fiend", hp: 1000, mana: 300, regen: 30, atk: 280, file: FILES.SF },
   WK:  { name: "Wraith King", hp: 1050, mana: 250, regen: 30, atk: 205, file: FILES.WK }
@@ -783,29 +783,29 @@ const SHOT_MAX = 450;
 const HERO_SKILLS = {
   HW: [
     {id:'SCURRY', name:'Scurry', icon:'hoodwink_scurry', mana:115, cd:4, info:'Шаг до 2 клеток на 2 хода. Без регена маны 3 хода. Ход сохраняется.'},
-    {id:'AIM', name:'Sharpshooter', icon:'hoodwink_sharpshooter', mana:125, cd:0, info:'Зарядить без потери хода. 180 урона сразу, +50 за ход на месте.'},
+    {id:'AIM', name:'Sharpshooter', icon:'hoodwink_sharpshooter', mana:125, cd:2, info:'Заряд без траты хода. 180 урона, +50 за ход. КД после выстрела.'},
     {id:'SHOOT', target:true, mana:0}
   ],
   AM: [
-    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:75, cd:3, target:true, info:'Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
+    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:75, cd:2, target:true, info:'Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
     {id:'BLINK', name:'Blink', icon:'antimage_blink', mana:60, cd:4, target:true, info:'Прыжок на 2 клетки по прямой или диагонали через препятствия.'},
     {id:'COUNTER', name:'Counterspell', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом и лечением: 4 хода. Скрыто отрази первый удар. Ход сохраняется.'},
     {id:'RECOVER', name:'Вернуть HP', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом: 4 хода. Верни 50% последнего урона. Ход сохраняется.'}
   ],
   LS: [
-    {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:125, cd:4, target:true, info:'Союзник в радиусе 2. Ход сохраняется. Выйди до конца следующего хода или потеряешь 220 HP.'},
+    {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:125, cd:4, target:true, info:'Союзник в радиусе 2. Ход сохраняется. Выйди до конца следующего хода или потеряешь треть макс. HP.'},
     {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Без траты хода. На 2 хода — шаг и атака до 2 клеток, +30% урона. Без регена маны 3 хода.'}
   ],
   PUDGE: [
     {id:'HOOK', name:'Meat Hook', icon:'pudge_meat_hook', mana:75, cd:2, target:true, info:'Тянет по прямой или диагонали до 3 клеток. 80 урона и стан на 1 ход.'},
-    {id:'ROT', name:'Rot', icon:'pudge_rot', mana:90, cd:3, info:'60 урона соседним врагам в конце этого и следующего хода.'},
+    {id:'ROT', name:'Rot', icon:'pudge_rot', mana:90, cd:3, info:'Ход сохраняется. 60 урона соседним врагам в конце этого и следующего хода.'},
     {id:'DISMEMBER', name:'Dismember', icon:'pudge_dismember', mana:125, cd:5, target:true, ultimate:true, info:'Притягивает одного врага в радиусе 2 клеток и сразу наносит 250 урона.'}
   ]
 };
 const INVOKER_RECIPES = {
   "EEE": { id: "SS", name: "Sun Strike", mana: 110, cd: 3, file: FILES.SS },
   "EEW": { id: "METEOR", name: "Chaos Meteor", mana: 140, cd: 3, file: FILES.METEOR },
-  "QWW": { id: "TORNADO", name: "Tornado", mana: 120, cd: 3, file: FILES.TORNADO },
+  "QWW": { id: "TORNADO", name: "Tornado", mana: 120, cd: 4, file: FILES.TORNADO },
   "QQW": { id: "GW", name: "Ghost Walk", mana: 100, cd: 3, file: FILES.GW },
   "QQQ": { id: "CS", name: "Cold Snap", mana: 90, cd: 2, file: FILES.CS },
   "EWW": { id: "ALACRITY", name: "Alacrity", mana: 100, cd: 3, file: FILES.E },
@@ -1544,7 +1544,7 @@ function renderControls(viewer) {
       const cd = h.cds[sKey] || 0;
       const disabled = !canAct || h.mana < sp.mana || cd > 0 || (sKey === "FORGE" && !getForgeSpawnCell(hObj.r,hObj.c,viewer));
       const activeCls = castSkill === sKey ? "active-cast" : "";
-      const meta = cd > 0 ? "КД: " + cd + " х." : sp.mana + " MP" + (sKey === "ALACRITY" ? " · ход сохраняется" : "");
+      const meta = cd > 0 ? "КД: " + cd + " х." : sp.mana + " MP" + (sKey === "ALACRITY" ? " · ход сохраняется" : sKey==="CS" ? " · до 4 клеток" : sKey==="TORNADO" ? " · КД "+sp.cd : "");
       html += `
         <button class="skill-btn ${activeCls}" onclick="toggleCast('${sKey}')" ${disabled ? "disabled" : ""}>
           <img src="${assetUrl(sp.file)}">
@@ -1562,7 +1562,7 @@ function renderControls(viewer) {
         <img src="${assetUrl(FILES.RAZE)}">
         <div class="skill-info">
           <span class="skill-title">Shadowraze</span>
-          <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "75 MP | 320 ур."}</span>
+          <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "75 MP | 270 ур."}</span>
         </div>
       </button>
       <button class="skill-btn" onclick="castInstant('REQUIEM')" ${(!canAct || h.mana < 150 || cd2 > 0) ? "disabled" : ""}>
@@ -1578,7 +1578,7 @@ function renderControls(viewer) {
     html += `<button class="skill-btn" style="grid-column:1 / -1" onclick="castInstant('EXIT')" ${isMyTurn()?'':'disabled'}>
       <img src="${assetUrl('life_stealer_infest.png')}"><div class="skill-info">
       <span class="skill-title">Выйти · ${cellName(hObj.r,hObj.c)}</span>
-      <span class="skill-meta">${hObj.host.infest===2?'Можно походить и выйти на следующем ходу.':'Выйди сейчас или потеряешь 220 HP.'} При выходе фигура погибнет.</span></div></button>`;
+      <span class="skill-meta">${hObj.host.infest===2?'Можно походить и выйти на следующем ходу.':'Выйди сейчас или потеряешь треть макс. HP.'} При выходе фигура погибнет.</span></div></button>`;
   } else if (HERO_SKILLS[h.heroKey]) {
     for(const sp of HERO_SKILLS[h.heroKey]){
       if(sp.id==='SHOOT')continue;
@@ -2037,7 +2037,7 @@ function getCastTargets(skillId) {
       } else if (skillId === "ALACRITY") {
         if (t && t.color === state.turn && t.alacrityTurns <= 0) targets.push({r,c});
       } else if (skillId === "CS") {
-        if (t && t.color !== state.turn && !(t.type === "H" && t.invis > 0)) targets.push({ r, c });
+        if (Math.max(ar,ac)<=4 && t && t.color !== state.turn && !t.invis) targets.push({ r, c });
       } else if (skillId === "RAZE") {
         const isLine = (dr === 0 && ac >= 1 && ac <= 2) || (dc === 0 && ar >= 1 && ar <= 2);
         const isDiag = (ar === ac && ar >= 1 && ar <= 2);
@@ -2065,7 +2065,7 @@ function emerge(r,c,late=false){
 function paySkill(h,id){
   const sp=HERO_SKILLS[h.heroKey].find(s=>s.id===id);
   h.mana-=sp.mana;
-  if(sp.cd) h.cds[id]=sp.cd;
+  if(sp.cd && id!=='AIM') h.cds[id]=sp.cd;
   // The shared log is also sent on reconnect and during break offers.
   if(id!=='AIM'||mode!=='server')state.log=sp.name+'!';
 }
@@ -2111,6 +2111,15 @@ function applyDamage(r, c, dmg, srcName, source, reflected=false) {
   }
 }
 
+function finishFreeSkill(){
+  selected=null;castSkill=null;
+  if((mode!=='lab'||state.lab.turns) && !hasTurnAction()){
+    state.log+=' Доступных действий больше нет.';
+    return endTurn();
+  }
+  syncState();renderAll();
+}
+
 function executeInstantSkill(skillId) {
   const hObj = getHero(state.turn);
   if (!hObj || hObj.p.stunned > 0 || !validateAction({ type: "INSTANT", skill: skillId })) return;
@@ -2129,29 +2138,24 @@ function executeInstantSkill(skillId) {
       state.log='Counterspell: +'+heal+' HP.';
     }
     delete h.lastHit;
-    selected=null; castSkill=null;
-    syncState(); renderAll();
-    return;
+    return finishFreeSkill();
   } else if(skillId==='EXIT'){
     state.log='Infest.';
     emerge(hr,hc);
   } else if(skillId==='AIM'){
     paySkill(h,skillId);
     h.shot=SHOT_BASE;
-    selected=null; castSkill=null;
-    syncState(); renderAll();
-    return;
+    return finishFreeSkill();
   } else if(skillId==='RAGE' || skillId==='SCURRY'){
     paySkill(h,skillId);
     if(skillId==='RAGE') h.rage=2;
     else h.scurry=2;
     h.noMana=3;
-    selected=null; castSkill=null;
-    syncState(); renderAll();
-    return;
+    return finishFreeSkill();
   } else if(skillId==='ROT'){
     paySkill(h,skillId);
     h.rot=2;
+    return finishFreeSkill();
   } else if (skillId === "GW") {
     triggerBoardAnimation({ type: "skill", skill: "GW", cells: [{ r: hr, c: hc }] }, false);
     h.mana -= 100;
@@ -2223,6 +2227,7 @@ function executeTargetSkill(skillId, r, c) {
 
   if(skillId==='SHOOT'){
     const damage=h.shot;
+    h.cds.AIM=HERO_SKILLS.HW.find(sp=>sp.id==='AIM').cd;
     delete h.shot;
     state.log='Hoodwink стреляет!';
     applyDamage(r,c,damage,'Sharpshooter');
@@ -2286,7 +2291,7 @@ function executeTargetSkill(skillId, r, c) {
     triggerBoardAnimation({ type: "skill", skill: "METEOR", cells: meteorPath.length ? meteorPath : [{ r, c }] }, false);
   } else if (skillId === "TORNADO") {
     h.mana -= 120;
-    h.cds.TORNADO = 3;
+    h.cds.TORNADO = INVOKER_RECIPES.QWW.cd;
     const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
     const tornadoPath = [];
     state.log = "🌪 Invoker запустил Tornado!";
@@ -2320,7 +2325,7 @@ function executeTargetSkill(skillId, r, c) {
     h.cds.s1 = 2;
     state.log = `💥 Shadowraze (${cellName(r, c)})!`;
     if (state.board[r][c] && state.board[r][c].color !== state.turn) {
-      applyDamage(r, c, 320, "Койл");
+      applyDamage(r, c, 270, "Койл");
     } else {
       state.log += " В молоко!";
     }
@@ -2399,12 +2404,30 @@ function executeMove(r1, c1, r2, c2, farm=false) {
   endTurn();
 }
 
-function endTurn(manual=false) {
+function hasTurnAction(){
+  const hero=getHero(state.turn);
+  if(!hero)return false;
+  if(hero.host)return true; // Exit remains available even when the host cannot move.
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    if(state.board[r][c]?.color===state.turn && getValidMoves(r,c).length)return true;
+  }
+  const h=hero.p;
+  if(h.stunned)return false;
+  if(h.heroKey==='INV')return true; // Orbs are always free.
+  const skills=HERO_SKILLS[h.heroKey] || (h.heroKey==='SF'
+    ? [{id:'RAZE',target:true},{id:'REQUIEM'}] : [{id:'BLAST',target:true}]);
+  return skills.some(({id:skill,target})=>target
+    ? getCastTargets(skill).some(({r,c})=>validateAction({type:'CAST',skill,r,c}))
+    : validateAction({type:'INSTANT',skill}));
+}
+
+function endTurn(manual=false,skips=0) {
   if(mode==='lab' && !state.lab.turns && !manual){
     selected=castSkill=null;
     renderAll();return;
   }
-  settle();selected=null;castSkill=null;
+  if(!skips)settle();
+  selected=null;castSkill=null;
   const actor=getHero(state.turn);
   if(actor){
     const {p,r,c,host}=actor;
@@ -2495,10 +2518,13 @@ function endTurn(manual=false) {
 
   if(mode==='lab'){
     if(state.turn==='b' && (!state.lab.turns || !getHero('b')))return endTurn(true);
-    renderAll();return;
-  }
-  if (!getHero("w") || !getHero("b")) {
+  }else if (!getHero("w") || !getHero("b")) {
     state.winner = !getHero("w") ? "b" : "w";
+  }
+  // Advance effects once, without charging the blocked side's clock.
+  if(skips<2 && !state.winner && getHero(state.turn) && (mode!=='lab'||state.lab.turns) && !hasTurnAction()){
+    state.log+=' Нет действий. '+(state.turn==='w'?'Белые':'Чёрные')+' пропускают ход.';
+    return endTurn(true,skips+1);
   }
 
   syncState();
@@ -2662,7 +2688,7 @@ function botPlay(){
  const skill=hero.p.heroKey==='SF'?'RAZE':'BLAST';
  for(const {r,c} of getCastTargets(skill)){
   const t=state.board[r][c],a={type:'CAST',skill,r,c};
-  if(visible(t)&&validateAction(a))add(a,value(t,skill==='RAZE'?320:150)+55);
+  if(visible(t)&&validateAction(a))add(a,value(t,skill==='RAZE'?270:150)+55);
  }
  const ult={type:'INSTANT',skill:'REQUIEM'};
  if(validateAction(ult)){
