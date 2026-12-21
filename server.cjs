@@ -70,10 +70,8 @@ function tickGame(r){
  return changed
 }
 async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''){
- const ids=statsIds.split(',').map(x=>x.trim())
- const staff=new Set(ids.map(x=>'tg'+x))
- if(ids.length!==2||staff.size!==2||!ids.every(x=>/^[1-9][0-9]{0,15}$/.test(x)))staff.clear()
- const canSee=user=>user.verified && staff.has(user.id)
+ const owner=statsIds.trim()
+ const canSee=user=>user.verified && /^[1-9][0-9]{0,15}$/.test(owner) && user.id==='tg'+owner
  for(const q of queryText.split(';'))if(q.trim())await db.query(q)
  const promoCodes=[
  ['5829ac0179566f9cc7ac969c7c0687f304cfb239ea52e1f95003d0fc6665ba05','pin_pososisticker'],

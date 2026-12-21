@@ -31,7 +31,7 @@ test('Telegram signature, turn ownership, invalid move, stale revision and clock
 test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  const db=new PGlite()
  const origin='http://localhost'
- const app=await start(db,origin,token,'1,2')
+ const app=await start(db,origin,token,'1')
  await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
  const clients=[]
  t.after(async()=>{
@@ -54,7 +54,8 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
      }
      throw Error('Missing '+type)
    }
-   await read('PROFILE')
+   const first=await read('PROFILE')
+   assert.equal(first.stats,id===1)
    return {send,read}
  }
  const a=await client(1),b=await client(2)
@@ -111,9 +112,10 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
 
  // A private cast must not give the opponent an extra frame or a revision gap.
  const mage=await client(3),enemy=await client(4)
- assert.equal(player.stats,true)
+ assert.equal(player.stats,w===a)
  assert.ok(['1','2'].includes(player.telegramId))
- for(const viewer of [w,k]){
+ {
+   const viewer=a
    viewer.send({type:'STATS',mode:'rated'})
    const report=await viewer.read('STATS')
    assert.deepEqual(report.summary,[{white:'LS',black:'PUDGE',wins:1,total:1}])
@@ -125,11 +127,13 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    assert.deepEqual(journal.moves,[['w','INFEST',6,4],['w','MOVE',6,4,4,4]])
    assert.equal(journal.reason,'quit')
  }
- w.send({type:'STATS',mode:'friends'})
- assert.deepEqual((await w.read('STATS')).summary,[])
+ a.send({type:'STATS',mode:'friends'})
+ assert.deepEqual((await a.read('STATS')).summary,[])
  for(const game of [null,player.history[0].id]){
-   mage.send({type:'STATS',game,stats:true,telegramId:'1'})
-   assert.match((await mage.read('ERROR')).text,/Нет доступа/)
+   for(const denied of [b,mage]){
+     denied.send({type:'STATS',game,stats:true,telegramId:'1'})
+     assert.match((await denied.read('ERROR')).text,/Нет доступа/)
+   }
  }
  mage.send({type:'CREATE',format:'A'})
  const room=await mage.read('ROOM')
