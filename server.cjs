@@ -128,8 +128,6 @@ async function start(db,origin,token){
    for(const id of [r.w,r.b])send(online.get(id),{type:'CANCEL'})
  }
  async function save(r){
-   if(r.saving)return
-   r.saving=true
    const winner=r[r.game.state.winner]
    try{
      await db.query(`WITH result AS (
@@ -140,8 +138,7 @@ async function start(db,origin,token){
        [r.id,r.w,r.b,winner,r.format,r.rated])
      detach(r)
      for(const id of [r.w,r.b])if(online.has(id))profile(online.get(id)).catch(()=>{})
-   }catch{console.error('Result write failed, retrying');setTimeout(()=>save(r),5000)}
-   finally{r.saving=false}
+   }catch{console.error('Result write failed, retrying');setTimeout(()=>{r.saving=save(r)},5000)}
  }
  function sync(r,only){
    const view=r.game?.snapshot()
@@ -175,7 +172,7 @@ async function start(db,origin,token){
      send(ws,{type:'ROOM',code:r.code,side,paired:!!r.b,format:r.format,rated:r.rated,ban:r.ban,picks,...visible,
        voice:voicePaths.size ? cues?.[side] : undefined})
    }
-   if(r.game?.state.winner)save(r)
+   if(r.game?.state.winner&&!r.saving)r.saving=save(r)
  }
  function create(w,format,b=null){
    let code
@@ -187,6 +184,14 @@ async function start(db,origin,token){
  }
  async function handle(ws,m){
    const {id,verified}=ws.user
+   if(m.type==='PING')return send(ws,{type:'PONG'})
+   // A new room request can arrive while the last result is still being committed.
+   const previous=active.get(id)
+   if(previous?.saving && ['CREATE','JOIN','QUEUE'].includes(m.type)){
+     await previous.saving
+     if(online.get(id)!==ws)return
+     if(active.has(id))return error(ws,'Результат ещё сохраняется. Попробуй снова.')
+   }
    if(m.type==='EQUIP_SKIN'){
      const reject=text=>send(ws,{type:'EQUIP_SKIN',ok:false,text})
      if(typeof m.item!=='string'||!Object.hasOwn(skinHeroes,m.item)||typeof m.equip!=='boolean')

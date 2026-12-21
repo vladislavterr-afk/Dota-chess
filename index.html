@@ -15,7 +15,7 @@ const telegramLaunch = (() => {
   };
 })();
 </script>
-<script src="https://telegram.org/js/telegram-web-app.js" async></script>
+<script id="telegram-sdk" src="https://telegram.org/js/telegram-web-app.js" async></script>
 
 <style>
   :root {
@@ -574,10 +574,10 @@ summary{cursor:pointer;color:#dae4f6}
 </div>
 
 <script>
-const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
-if (tg) {
-  tg.ready();
-  tg.expand();
+function telegramReady(){
+  const app=window.Telegram?.WebApp;
+  if(app){app.ready();app.expand()}
+  refreshBotLink();
 }
 
 // ==========================================
@@ -794,7 +794,7 @@ const HERO_SKILLS = {
   ],
   LS: [
     {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:125, cd:4, target:true, info:'Союзник в радиусе 2. Ход сохраняется. Выйди до конца следующего хода или потеряешь 220 HP.'},
-    {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Без траты хода. На 2 хода — шаг до 2 клеток, атака буквой Г и +30% урона. Без регена маны 3 хода.'}
+    {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Без траты хода. На 2 хода — шаг и атака до 2 клеток, +30% урона. Без регена маны 3 хода.'}
   ],
   PUDGE: [
     {id:'HOOK', name:'Meat Hook', icon:'pudge_meat_hook', mana:75, cd:2, target:true, info:'Тянет по прямой или диагонали до 3 клеток. 80 урона и стан на 1 ход.'},
@@ -864,7 +864,7 @@ function sendNetMsg(m){
 }
 function createRoom(){sendNetMsg({type:'CREATE',format})}
 function joinRoom(){sendNetMsg({type:'JOIN',code:el('join-code-input').value.trim().toUpperCase()})}
-function leaveRoom(){if(mode==='online')sendNetMsg({type:'LEAVE'});else location.reload()}
+function leaveRoom(){if(mode==='online')sendNetMsg({type:'LEAVE'});else returnToLobby()}
 function findGame(){sendNetMsg({type:queued?'LEAVE':'QUEUE'})}
 function contactList(target,items,label,type){
  const box=el(target);box.replaceChildren()
@@ -876,12 +876,73 @@ function contactList(target,items,label,type){
    box.append(button)
  }
 }
-let contacts=[]
+let contacts=[], retryTimer, probeTimer, loginTimer, connectionBlocked=false
+function returnToLobby(){
+ voices.stop()
+ triggerBoardAnimation(null)
+ clearTimeout(bubbleTimer)
+ toggleFaces(false)
+ el('breakDialog').close()
+ mode='online';mySide='w';roomCode='';picks={w:null,b:null};ban=null
+ state=selected=castSkill=labPlacement=null
+ actionLock=queued=ranked=saved=thinking=invokerHelpOpen=false
+ pauseUntil=lastPauseSync=0
+ for(const id of ['screen-game','screen-pick','room-share-area','result','bubble','lab','labTools','skip'])el(id).classList.add('hidden')
+ el('board').replaceChildren()
+ el('board').classList.remove('placing')
+ el('controls-panel').replaceChildren()
+ el('quit').classList.remove('hidden')
+ el('quit').textContent='Сдаться'
+ el('quit').onclick=quitGame
+ el('queue').textContent='Найти соперника · ±25 MMR'
+ el('join-code-input').value=''
+ el('pick-status').textContent=''
+ for(const card of document.querySelectorAll('.hero-card')){
+   card.classList.remove('picked');card.removeAttribute('aria-disabled')
+ }
+ lockLobby(false);choose(format);showProfile()
+ el('screen-lobby').classList.remove('hidden')
+ window.scrollTo(0,0)
+ if(connected)statusLine(verified?'Telegram подключён':'Для рейтинга открой игру в Telegram')
+ else if(!connectionBlocked)connect()
+}
+function resumeConnection(){
+ if(document.hidden||connectionBlocked)return
+ if(!connected)return connect()
+ if(probeTimer||!sendNetMsg({type:'PING'}))return
+ probeTimer=setTimeout(expireConnection,3000)
+}
+function disconnected(code){
+   socket=null
+   clearTimeout(loginTimer);clearTimeout(probeTimer);probeTimer=null
+   connected=false
+   if(savingSkin){
+     savingSkin=false
+     el('redeemStatus').textContent='Связь прервалась. Проверь скин после подключения.'
+   }
+   connectionBlocked=code===4001||code===4003
+   if(code===4001)return statusLine('Игра открыта в другом окне')
+   if(code===4003)return statusLine('Ошибка входа. Открой игру заново через Telegram')
+   statusLine('Восстанавливаем связь…')
+   retryTimer=setTimeout(connect,retry);retry=Math.min(10000,retry*2)
+}
+function expireConnection(){
+ // A dead mobile connection may take much longer to finish a close handshake.
+ const stale=socket
+ stale.onopen=stale.onmessage=stale.onclose=null
+
+ stale.close()
+ disconnected(1006)
+}
 function connect(){
+ if(connectionBlocked || socket)return
+ clearTimeout(retryTimer)
  if(!endpoint){statusLine('Онлайн доступен на игровом сервере');return}
- const init=telegramLaunch.initData()
+ let init
  socket=new WebSocket(endpoint)
+ loginTimer=setTimeout(expireConnection,10000)
  socket.onopen=()=>{
+   init=telegramLaunch.initData()
    let key;
    try{key=localStorage.getItem('dc.key')}catch{}
    if(!key){
@@ -890,20 +951,11 @@ function connect(){
    }
    socket.send(JSON.stringify({type:'LOGIN',init,key}))
  }
- socket.onclose=e=>{
-   connected=false
-   if(savingSkin){
-     savingSkin=false
-     el('redeemStatus').textContent='Связь прервалась. Проверь скин после подключения.'
-   }
-   if(mode!=='online'||state?.winner)return
-   if(e.code===4001)return statusLine('Игра открыта в другом окне')
-   if(e.code===4003)return statusLine('Ошибка входа. Открой игру заново через Telegram')
-   statusLine('Восстанавливаем связь…')
-   setTimeout(connect,retry);retry=Math.min(10000,retry*2)
- }
+ socket.onclose=e=>disconnected(e.code)
  socket.onmessage=e=>{
+   clearTimeout(probeTimer);probeTimer=null
    const m=JSON.parse(e.data)
+   if(m.type==='PONG')return
    if(m.type==='EQUIP_SKIN'){
      savingSkin=false
      if(m.ok){
@@ -921,7 +973,7 @@ function connect(){
      return;
    }
    if(m.type==='PROFILE'){
-     connected=true;retry=1000;verified=m.verified
+     clearTimeout(loginTimer);connected=true;retry=1000;verified=m.verified
      el('account').textContent=m.player.name+(verified?' · '+m.player.mmr+' MMR':' · без рейтинга')
      el('recent').textContent=m.history.map(g=>new Date(g.played).toLocaleDateString('ru-RU')+' · '+formats[g.mode].name+' · '+g.name+' · '+(g.won?'Победа':'Поражение')+(g.rated?(g.won?' +25':' −25'):'')).join('\n')||'Пока нет партий'
      inventory=m.inventory||[]; equippedSkins=m.equipped||{}
@@ -944,7 +996,7 @@ function connect(){
    if(mode!=='online')return
    if(m.type==='INVITE'&&!queued&&!roomCode&&confirm(m.name+' приглашает в игру. Войти?'))sendNetMsg({type:'JOIN',code:m.code})
    if(m.type==='ERROR')return statusLine(m.text)
-   if(m.type==='CANCEL')return location.reload()
+   if(m.type==='CANCEL')return returnToLobby()
    if(m.type==='WAIT'){
      queued=true;lockLobby(true);el('queue').disabled=false
      el('queue').textContent='Отменить поиск';return statusLine('Ищем соперника…')
@@ -972,7 +1024,8 @@ function connect(){
    showGameScreen();renderAll()
  }
 }
-window.addEventListener('load',connect)
+window.addEventListener('online',resumeConnection)
+document.addEventListener('visibilitychange',resumeConnection)
 
 function copyRoomCode() {
   if (navigator.clipboard) navigator.clipboard.writeText(roomCode);
@@ -1000,7 +1053,7 @@ function resetLab(){
   el('lab').classList.remove('hidden');
   el('modeName').textContent='ПОЛИГОН';
   el('quit').textContent='В меню';
-  el('quit').onclick=()=>location.reload();
+  el('quit').onclick=()=>returnToLobby();
   el('spawnType').value='hero';
   labOptions();toggleTools(false);renderAll();
 }
@@ -1447,7 +1500,7 @@ function renderControls(viewer) {
   const panel = document.getElementById("controls-panel");
   const hObj = getHero(viewer);
   if (!hObj || state.winner) {
-    panel.innerHTML = `<button class="btn btn-primary" onclick="location.reload()">🔄 В главное меню</button>`;
+    panel.innerHTML = `<button class="btn btn-primary" onclick="returnToLobby()">В главное меню</button>`;
     return;
   }
   const h = hObj.p;
@@ -1884,7 +1937,6 @@ function getValidMoves(r1, c1) {
 
       const dr = r2 - r1, dc = c2 - c1;
       const ar = Math.abs(dr), ac = Math.abs(dc);
-      const knightStep = (ar === 1 && ac === 2) || (ar === 2 && ac === 1);
 
       if (p.type === "P") {
         const dir = p.color === "w" ? -1 : 1;
@@ -1896,10 +1948,10 @@ function getValidMoves(r1, c1) {
           moves.push({ r: r2, c: c2 });
         }
       } else if (p.type === "N") {
-        if (knightStep) moves.push({ r: r2, c: c2 });
+        if ((ar === 1 && ac === 2) || (ar === 2 && ac === 1)) moves.push({ r: r2, c: c2 });
       } else if (p.type === "H") {
         const distance=Math.max(ar,ac);
-        const twoSteps=distance===2 && (p.rage || p.scurry) && (!target || (p.rage && knightStep));
+        const twoSteps=distance===2 && (p.rage || (p.scurry && !target));
         if (distance===1 || (twoSteps && stepBetween(r1,c1,r2,c2)))
           moves.push({r:r2,c:c2});
       } else if (["R", "B", "Q"].includes(p.type)) {
@@ -2873,7 +2925,7 @@ function matchUI(){
  renderSocial();
  if(state.winner){record();return}
  if(mode==='bot'&&state.turn==='b'&&!thinking){
-  thinking=true;setTimeout(botPlay,650);
+  const game=state;thinking=true;setTimeout(()=>{if(state===game)botPlay()},650);
  }
 }
 for(const [k,f] of Object.entries(formats)){
@@ -2886,7 +2938,6 @@ function refreshBotLink(){
   el('botLink').classList.toggle('hidden',!!telegramLaunch.initData());
 }
 refreshBotLink();
-window.addEventListener('load',refreshBotLink);
 for(const link of document.querySelectorAll('#networks a, #botLink')){
   link.addEventListener('click',event=>{
     const app=window.Telegram?.WebApp;
@@ -2898,6 +2949,16 @@ for(const link of document.querySelectorAll('#networks a, #botLink')){
   });
 }
 choose('T');showProfile();setInterval(updateClock,150);
+// Start the socket before images finish loading. Keep the SDK fallback for launches without a signed fragment.
+const sdk=el('telegram-sdk');
+if(window.Telegram?.WebApp)telegramReady();
+else sdk.addEventListener('load',telegramReady,{once:true});
+if(telegramLaunch.initData() || window.Telegram?.WebApp)connect();
+else {
+  sdk.addEventListener('load',connect,{once:true});
+  sdk.addEventListener('error',connect,{once:true});
+  window.addEventListener('load',connect,{once:true});
+}
 
 </script>
 </body>

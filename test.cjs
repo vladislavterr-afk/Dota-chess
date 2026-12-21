@@ -79,7 +79,22 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  const moved=(await w.read('ROOM')).state
  assert.equal(moved.board[4][4].guest.heroKey,'LS')
  assert.equal(moved.turn,'b')
+ // Simulate a slow result write while the winner starts the next room.
+ const query=db.query.bind(db)
+ const pending=Promise.withResolvers()
+ db.query=(sql,...args)=>sql.includes('INSERT INTO games')?pending.promise.then(()=>query(sql,...args)):query(sql,...args)
  k.send({type:'RESIGN'})
+ assert.equal((await w.read('ROOM')).state.winner,'w')
+ w.send({type:'CREATE',format:'A'})
+ w.send({type:'PING'})
+ await w.read('PONG')
+ pending.resolve()
+ const nextRoom=await w.read('ROOM')
+ assert.equal(nextRoom.format,'A')
+ assert.equal(nextRoom.paired,false)
+ w.send({type:'LEAVE'})
+ await w.read('CANCEL')
+ db.query=query
  const player=await w.read('PROFILE')
  assert.equal(player.player.mmr,1025)
  assert.equal(player.history[0].won,true)
@@ -232,8 +247,9 @@ test('Rage grants two actions with extra mobility and damage, skips three mana t
    if(i<3)move(6,i,5,i)
  }
 })
-test('Rage allows all eight L-shaped attacks and heals on capture',()=>{
- for(const [dr,dc] of [[-2,-1],[-2,1],[2,-1],[2,1],[-1,-2],[-1,2],[1,-2],[1,2]]){
+test('Rage can attack all 16 reachable outer cells and heals on capture',()=>{
+ for(let dr=-2;dr<=2;dr++)for(let dc=-2;dc<=2;dc++){
+   if(Math.max(Math.abs(dr),Math.abs(dc))!==2)continue
    const {board,move,instant}=duel()
    const hero=board[7][4], queen=board[0][3]
    hero.hp=400
@@ -248,7 +264,18 @@ test('Rage allows all eight L-shaped attacks and heals on capture',()=>{
    assert.equal(hero.hp,466)
  }
 })
-test('Rage respects blockers and disarm and never grants a straight or diagonal ranged attack',()=>{
+test('Black Lifestealer can hit Invoker on F2 from F4 under Rage',()=>{
+ const {board,move,instant}=duel('INV','LS')
+ const ls=board[0][4], inv=board[7][4]
+ board[4][5]=ls;board[0][4]=null
+ board[6][5]=inv;board[7][4]=null
+ move(6,0,5,0)
+ instant('RAGE')
+ move(4,5,6,5)
+ assert.equal(inv.hp,445)
+ assert.equal(board[4][5],ls)
+})
+test('Rage respects blockers, disarm and expiration',()=>{
  const {board,move,instant}=duel()
  const hero=board[7][4], victim=board[0][4]
  hero.hp=400
@@ -257,9 +284,9 @@ test('Rage respects blockers and disarm and never grants a straight or diagonal 
  board[5][2]=board[1][2];board[1][2]=null
  instant('RAGE')
  move(7,4,5,3,false)
- board[6][3]=null
  move(7,4,5,4,false)
  move(7,4,5,2,false)
+ board[6][3]=null
  hero.disarmed=1
  move(7,4,5,3,false)
  hero.disarmed=0
