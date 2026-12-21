@@ -200,14 +200,14 @@ test('Requiem recharges on the third own turn and retains both damage tiers',()=
  assert.equal(near.hp,600)
  assert.equal(far.hp,140)
 })
-test('Infest follows the host, sacrifices it on exit and penalizes delay',()=>{
+test('Infest follows the host, sacrifices it on exit without allied delay damage',()=>{
  for(const exit of [true,false]){
    const {g,board,move,cast,instant}=duel()
    const hero=board[7][4]
    cast('INFEST',6,1,false)
    cast('INFEST',7,4,false)
    cast('INFEST',6,2)
-   assert.equal(hero.mana,130)
+   assert.equal(hero.mana,155)
    assert.equal(board[7][4],null)
    assert.equal(g.snapshot().state.board[6][2].guest,hero)
    assert.equal(g.state.turn,'w')
@@ -221,7 +221,7 @@ test('Infest follows the host, sacrifices it on exit and penalizes delay',()=>{
    if(exit) instant('EXIT')
    else move(5,2,4,2)
    assert.equal(board[exit?5:4][2],hero)
-   assert.equal(hero.hp,exit?740:493)
+   assert.equal(hero.hp,740)
    assert.equal(g.state.turn,'b')
  }
 })
@@ -458,6 +458,7 @@ test('Rot ticks twice in the area around Pudge and spares allies',()=>{
 })
 test('Infest penalty can end the match and cannot be skipped by clock timeout',()=>{
  const {g,board,move,cast}=duel()
+ board[6][4]=board[1][4];board[1][4]=null
  board[7][4].hp=247
  cast('INFEST',6,4)
  move(6,0,5,0)
@@ -490,7 +491,7 @@ test('Mana Break requires a lethal adjacent hit and grants permanent growth',()=
    assert.equal(hero.atk,210+atk)
    assert.equal(hero.maxMana,220+mp)
    assert.equal(hero.mana,220-55+mp)
-   assert.equal(hero.cds.MANA_BREAK,2)
+   assert.equal(hero.cds.MANA_BREAK||0,0)
  }
 })
 test('Blink jumps exactly two cells in eight directions, never onto units or walls',()=>{
@@ -831,4 +832,61 @@ test('Alacrity grants 20% without ending the turn',()=>{
  assert.equal(pawn.atk,base+Math.round(base*.2))
  assert.equal(g.state.turn,'w')
  assert.equal(g.state.board[7][4].mana,250)
+})
+
+test('Mana Break has no cooldown, remains adjacent and ends each turn',()=>{
+ const {board,cast,move,g}=duel('AM','WK')
+ for(const r of [6,5]){board[r][4]=board[1][r];board[1][r]=null}
+ cast('MANA_BREAK',5,4,false)
+ cast('MANA_BREAK',6,4)
+ assert.equal(g.state.turn,'b')
+ move(1,0,2,0)
+ cast('MANA_BREAK',5,4)
+ assert.equal(board[5][4].atk,270)
+})
+test('Enemy Infest cannot attack and uses base attack for the exit even with Rage',()=>{
+ for(const hp of [350,351,400]){
+   const {board,g,cast,move,instant}=duel()
+   const hero=board[7][4],queen=board[0][3]
+   board[0][3]=null;board[5][4]=queen;queen.hp=hp
+   board[4][4]=board[1][4];board[1][4]=null
+   instant('RAGE')
+   cast('INFEST',5,4)
+   assert.equal(hero.mana,35)
+   assert.equal(g.state.turn,'w')
+   move(5,4,4,4,false)
+   if(hp===350){
+     instant('EXIT')
+     assert.equal(board[5][4],hero)
+   }else{
+     instant('EXIT',false)
+     cast('EXIT',3,4,false)
+     cast('EXIT',6,4,false)
+     cast('EXIT',5,6)
+     assert.equal(board[5][6],hero)
+     assert.equal(queen.color,'b')
+     assert.equal(queen.hp,hp-50)
+     assert.equal(queen.stunned,1)
+     assert.equal(queen.guest,undefined)
+     move(5,4,5,5,false)
+     move(1,0,2,0);move(6,0,5,0)
+     assert.equal(queen.stunned,0)
+   }
+   assert.equal(g.state.turn,'b')
+   assert.equal(hero.hp,740)
+ }
+})
+test('Enemy Infest delayed exit costs 247 HP and restores the surviving queen',()=>{
+ const {board,cast,move}=duel()
+ const hero=board[7][4],queen=board[0][3]
+ board[0][3]=null;board[5][4]=queen
+ cast('INFEST',5,4)
+ move(5,4,5,5)
+ move(1,0,2,0)
+ move(6,1,5,1)
+ assert.equal(hero.hp,493)
+ assert.equal(board[5][5],queen)
+ assert.equal(queen.hp,350)
+ assert.equal(queen.color,'b')
+ assert.ok(board.flat().includes(hero))
 })

@@ -814,13 +814,13 @@ const HERO_SKILLS = {
     {id:'SHOOT', target:true, mana:0}
   ],
   AM: [
-    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:55, cd:2, target:true, info:'Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
+    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:55, cd:0, target:true, info:'Без КД. Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
     {id:'BLINK', name:'Blink', icon:'antimage_blink', mana:60, cd:3, target:true, info:'Прыжок на 2 клетки по прямой или диагонали через препятствия.'},
     {id:'COUNTER', name:'Counterspell', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом и лечением: 4 хода. Скрыто отрази первый удар. Ход сохраняется.'},
     {id:'RECOVER', name:'Вернуть HP', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом: 4 хода. Верни 50% последнего урона. Ход сохраняется.'}
   ],
   LS: [
-    {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:125, cd:4, target:true, info:'Союзник в радиусе 2. Ход сохраняется. Выйди до конца следующего хода или потеряешь треть макс. HP.'},
+    {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:100, cd:4, target:true, info:'Своя или вражеская фигура в радиусе 2. Вход без траты хода. Внутри нельзя атаковать. За задержку во враге −247 HP.'},
     {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Без траты хода. На 2 хода — шаг и атака до 2 клеток, +30% урона. Без регена маны 3 хода.'}
   ],
   PUDGE: [
@@ -1639,10 +1639,13 @@ function renderControls(viewer) {
       </button>
     `;
   } else if (hObj.host) {
-    html += `<button class="skill-btn" style="grid-column:1 / -1" onclick="castInstant('EXIT')" ${isMyTurn()?'':'disabled'}>
+    const host=hObj.host, choose=needsExitCell(host);
+    const effect=choose?'Выбери свободную клетку. Врагу −50 HP и стан на ход.':'При выходе фигура погибнет.';
+    const warning=host.originalColor?(host.infest===2?'Выйди до конца следующего хода.':'Выйди сейчас!')+' За задержку −247 HP.':'Автовыход без штрафа.';
+    html += `<button class="skill-btn ${castSkill==='EXIT'?'active-cast':''}" style="grid-column:1 / -1" onclick="${choose?'toggleCast':'castInstant'}('EXIT')" ${isMyTurn()?'':'disabled'}>
       <img src="${assetUrl('life_stealer_infest.png')}"><div class="skill-info">
       <span class="skill-title">Выйти · ${cellName(hObj.r,hObj.c)}</span>
-      <span class="skill-meta">${hObj.host.infest===2?'Можно походить и выйти на следующем ходу.':'Выйди сейчас или потеряешь треть макс. HP.'} При выходе фигура погибнет.</span></div></button>`;
+      <span class="skill-meta" style="white-space:normal">Выход тратит ход. ${effect} ${warning}</span></div></button>`;
   } else if (HERO_SKILLS[h.heroKey]) {
     for(const sp of HERO_SKILLS[h.heroKey]){
       if(sp.id==='SHOOT')continue;
@@ -1746,7 +1749,12 @@ function validateAction(act) {
     return getValidMoves(act.r1, act.c1).some(m => m.r === act.r2 && m.c === act.c2);
   }
 
-  if (hObj.host) return act.type==='INSTANT' && act.skill==='EXIT';
+  if (hObj.host) {
+    if(act.skill!=='EXIT')return false;
+    return needsExitCell(hObj.host)
+      ? act.type==='CAST' && getCastTargets('EXIT').some(t=>t.r===act.r && t.c===act.c)
+      : act.type==='INSTANT';
+  }
   if (h.stunned > 0) return false;
   if (h.disarmed > 0 && ((act.type === "CAST" && act.skill !== "ALACRITY") || act.type === "INSTANT" || act.type === "ICEWALL")) return false;
 
@@ -1999,6 +2007,11 @@ function getValidMoves(r1, c1) {
     for (let c2 = 0; c2 < 8; c2++) {
       if (r1 === r2 && c1 === c2) continue;
       const target = state.board[r2][c2];
+      if(p.guest && (target || isWallAt(r2,c2)))continue;
+      if(p.originalColor){
+        if(Math.max(Math.abs(r2-r1),Math.abs(c2-c1))===1)moves.push({r:r2,c:c2});
+        continue;
+      }
       if (target && target.color === p.color) continue;
       if (target && p.disarmed > 0) continue;
       const wallTarget = isWallAt(r2,c2);
@@ -2073,10 +2086,26 @@ function isClearSkillPath(r1, c1, r2, c2) {
   return true;
 }
 
+function needsExitCell(host){
+  return host.originalColor && host.hp>HERO_BASE.LS.atk;
+}
+function exitCells(hr,hc){
+  const cells=[];
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    if(state.board[r][c] || isWallAt(r,c))continue;
+    const dr=Math.abs(hr-r),dc=Math.abs(hc-c),distance=Math.max(dr,dc);
+    const line=distance===2 && (!dr||!dc||dr===dc) && isClearSkillPath(hr,hc,r,c);
+    cells.push({r,c,rank:distance===1?1:line?2:distance+1});
+  }
+  // An enclosed host must still release its guest without overwriting a unit.
+  cells.sort((a,b)=>a.rank-b.rank);
+  return cells.filter(t=>t.rank<=2 || t.rank===cells[0].rank);
+}
 function getCastTargets(skillId) {
   const hObj = getHero(state.turn);
   if (!hObj) return [];
   const { r: hr, c: hc } = hObj;
+  if(skillId==='EXIT')return hObj.host && needsExitCell(hObj.host)?exitCells(hr,hc):[];
   const targets = [];
 
   for (let r = 0; r < 8; r++) {
@@ -2095,7 +2124,7 @@ function getCastTargets(skillId) {
         if(t && t.color!==state.turn && FARM_BONUS[t.type] && Math.max(ar,ac)===1 &&
            t.hp<=attackPower(hObj.p) && !isWallAt(r,c)) targets.push({r,c});
       } else if(skillId==='INFEST'){
-        if(t?.color===state.turn && t.type!=='H' && Math.max(ar,ac)<=2) targets.push({r,c});
+        if(t && !t.guest && t.type!=='H' && t.type!=='D' && Math.max(ar,ac)<=2) targets.push({r,c});
       } else if(skillId==='HOOK'||skillId==='DISMEMBER'){
         if(t && t.color!==state.turn && !t.invis && pullDestination(skillId,hr,hc,r,c))targets.push({r,c});
       } else if (skillId === "SS") {
@@ -2124,11 +2153,25 @@ function getCastTargets(skillId) {
 // ВЫПОЛНЕНИЕ АТАК, УРОНА И СКИЛЛОВ
 // ==========================================
 function attackPower(p){return p.rage ? Math.round(p.atk*1.3) : p.atk}
-function emerge(r,c,late=false){
-  const hero=state.board[r][c].guest;
+function emerge(r,c,late=false,dest=null){
+  const host=state.board[r][c],hero=host.guest;
+  const penalty=late && host.originalColor;
+  if(needsExitCell(host)){
+    dest=dest || exitCells(r,c)[0];
+    if(!dest){host.infest=1;return;}
+    host.color=host.originalColor;
+    delete host.originalColor;
+    delete host.guest;
+    delete host.infest;
+    host.hp-=50;
+    host.stunned=Math.max(host.stunned||0,2);
+    r=dest.r;c=dest.c;
+    state.log+=' Infest: −50 HP и оглушение на ход.';
+  }else{
+    state.log+=' Lifestealer вышел. Фигура погибла.';
+  }
   state.board[r][c]=hero;
-  state.log+=' Lifestealer вышел. Фигура погибла.';
-  if(late) applyDamage(r,c,Math.round(hero.maxHp/3),'Infest');
+  if(penalty)applyDamage(r,c,247,'Infest');
 }
 function paySkill(h,id){
   const sp=HERO_SKILLS[h.heroKey].find(s=>s.id===id);
@@ -2293,7 +2336,9 @@ function executeTargetSkill(skillId, r, c) {
   // Для Sun Strike клетку показываем только при срабатывании в endTurn.
   triggerBoardAnimation(skillId === "SS" ? null : { type: "skill", skill: skillId, cells: [{ r, c }] }, false);
 
-  if(skillId==='SHOOT'){
+  if(skillId==='EXIT'){
+    emerge(hr,hc,false,{r,c});
+  } else if(skillId==='SHOOT'){
     const damage=h.shot;
     h.cds.AIM=HERO_SKILLS.HW.find(sp=>sp.id==='AIM').cd;
     delete h.shot;
@@ -2311,6 +2356,10 @@ function executeTargetSkill(skillId, r, c) {
     paySkill(h,skillId);
     state.board[hr][hc]=null;
     const host=state.board[r][c];
+    if(host.color!==h.color){
+      host.originalColor=host.color;
+      host.color=h.color;
+    }
     host.guest=h;
     host.infest=2;
     state.log+=' Ход сохраняется.';
