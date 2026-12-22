@@ -861,8 +861,10 @@ const PIECE_STATS = {
   Q: { hp: 400, atk: 500, w: "♕", b: "♛" }
 };
 
-// Permanent attack and mana growth per finishing blow.
-const FARM_BONUS = {P:[30,40], N:[40,60], B:[40,60], R:[55,80], Q:[70,100]};
+// Mana Break grants permanent attack but only restores current mana.
+const FARM_BONUS = {P:30, N:40, B:40, R:55, Q:70};
+const COUNTER_CHARGE = 6;
+const DOUBLE_HEAL = 50;
 const RANKED_MINUTES = 20;
 const REQUIEM_CD = 3;
 const LS_HEAL_PERCENT = 10;
@@ -876,9 +878,9 @@ const HERO_SKILLS = {
     {id:'SHOOT', target:true, mana:0}
   ],
   AM: [
-    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:55, cd:0, target:true, info:'Без КД. Добивание: +30–70 атаки (за духа 0), +40–100 маны до 500.'},
+    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:55, cd:0, target:true, info:'Добивание рядом. +30–70 атаки (дух 0). Возврат 30 MP за пешку, 35 за остальных. Два подряд дают до 50 HP.'},
     {id:'BLINK', name:'Blink', icon:'antimage_blink', mana:60, cd:3, target:true, info:'Прыжок на 2 клетки по прямой или диагонали через препятствия.'},
-    {id:'COUNTER', name:'Counterspell', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом и лечением: 4 хода. Скрыто отрази первый удар. Ход сохраняется.'},
+    {id:'COUNTER', name:'Counterspell', icon:'antimage_counterspell', mana:80, cd:4, info:'Скрыто отрази первый удар. Через 6 своих ходов без щита и лечения получишь ещё и защиту от стана. Ход сохраняется.'},
     {id:'RECOVER', name:'Вернуть HP', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом: 4 хода. Верни 50% последнего урона. Ход сохраняется.'}
   ],
   LS: [
@@ -1312,9 +1314,9 @@ const HERO_GUIDE = {
     "desc": "Становится сильнее, добивая фигуры. Перед прыжком проверь, кто сможет ударить в ответ.",
     "tip": "Начни с коня или слона. У них по 200 HP, так что стартовых 210 атаки хватит для Mana Break.",
     "rows": [
-      ["Mana Break", "antimage_mana_break", "55 MP · Без КД", "Добей соседнюю фигуру, если хватает атаки. Бонус навсегда в этой партии — от 30 до 70 атаки и от 40 до 100 маны. Запас маны растёт до 500. Дух не даёт атаки. Добивание завершает ход."],
+      ["Mana Break", "antimage_mana_break", "55 MP · Без КД", "Добей соседнюю фигуру и займи её клетку. Атака растёт на 30–70 до конца партии. За пешку вернётся 30 MP, за остальных — 35 MP. Максимум остаётся 220 MP. Дух даёт 35 MP без атаки. За пару добиваний в два своих хода подряд восстановишь до 50 HP. Затем серия начинается заново."],
       ["Blink", "antimage_blink", "60 MP · КД 3", "Прыгни ровно на 2 клетки по прямой или диагонали через преграды. Клетка приземления должна быть свободной."],
-      ["Counterspell", "antimage_counterspell", "80 MP · КД 4", "До удара поставь скрытый щит, чтобы отразить первый удар. После удара выбери «Вернуть HP», чтобы вылечить половину последнего урона. Оба варианта сохраняют ход и делят один КД."]
+      ["Counterspell", "antimage_counterspell", "80 MP · КД 4", "Скрытый щит отражает первый удар. После 6 своих ходов без применения он также защищает от оглушений до начала твоего следующего хода. Вместо щита можно вернуть половину последнего полученного урона. Щит и лечение сохраняют ход, делят КД и сбрасывают накопление."]
     ]
   },
   "LS": {
@@ -1968,6 +1970,14 @@ function renderControls(viewer) {
       const cd=h.cds[sp.id]||0;
       const noVictim=canAct && sp.id==='MANA_BREAK' && !getCastTargets(sp.id).length;
       const blocked=!canAct || noVictim || h.disarmed>0 || !skillReady(h,sp);
+      let hint=sp.info;
+      if(sp.id==='COUNTER'){
+        const left=COUNTER_CHARGE-(h.counterCharge||0);
+        hint=h.ward?(h.stunGuard?'Отражение и иммунитет к стану.':'Отражение первого удара.'):
+          left===0?'Усилен! Отражение и защита от оглушения до следующего хода.':
+          'Отражает первый удар без траты хода. До иммунитета к стану — '+left+' х.';
+      }
+      if(sp.id==='MANA_BREAK' && doubleReady(h))hint='Добей сейчас для лечения до 50 HP.';
       const label = sp.id==='AIM' && h.shot ? 'Заряд · '+h.shot : sp.id==='COUNTER' && h.ward ? 'Щит активен' :
         sp.id==='RECOVER' && h.lastHit ? 'Вернуть '+Math.floor(h.lastHit/2)+' HP' : sp.name;
       const cost = sp.id==='AIM' && h.shot ? 'Мана списана' : sp.mana+' MP'+(sp.cd?' · КД '+sp.cd:'');
@@ -1976,7 +1986,7 @@ function renderControls(viewer) {
         <img src="${assetUrl(sp.icon+'.png')}"><div class="skill-info">
         <span class="skill-title">${label}</span>
         <span class="skill-meta">${cd?'КД: '+cd+' х.':cost}</span>
-        <span class="skill-meta" style="white-space:normal">${noVictim ? "Рядом нет фигуры с "+attackPower(h)+" HP или меньше для добивания." : sp.info}</span></div></button>`;
+        <span class="skill-meta" style="white-space:normal">${noVictim ? "Рядом нет фигуры с "+attackPower(h)+" HP или меньше для добивания." : hint}</span></div></button>`;
     }
   } else if (h.heroKey === "WK") {
     const cd1 = h.cds.s1, cd2 = h.cds.s2;
@@ -2040,6 +2050,10 @@ function getForgeSpawnCell(hr,hc,color) {
   const cols = [hc,hc-1,hc+1].filter(c=>c>=0&&c<8);
   for (const c of cols) if (!state.board[r][c] && !isWallAt(r,c)) return {r,c};
   return null;
+}
+function doubleReady(h){
+  return h.breakTurn===h.turnCount-1 ||
+    (mode==='lab' && !state.lab.turns && h.breakTurn===h.turnCount);
 }
 function skillReady(h,sp){
   if(h.mana<sp.mana || h.cds[sp.id]>0) return false;
@@ -2480,7 +2494,7 @@ function emerge(r,c,late=false,dest=null){
     delete host.guest;
     delete host.infest;
     host.hp-=50;
-    host.stunned=Math.max(host.stunned||0,2);
+    stun(host);
     r=dest.r;c=dest.c;
     state.log+=' Infest: −50 HP и оглушение на ход.';
   }else{
@@ -2495,6 +2509,11 @@ function paySkill(h,id){
   if(sp.cd && id!=='AIM') h.cds[id]=sp.cd;
   // The shared log is also sent on reconnect and during break offers.
   if(id!=='AIM'||mode!=='server')state.log=sp.name+'!';
+}
+function stun(target){
+  if(target.stunGuard)return false;
+  target.stunned=Math.max(target.stunned||0,2);
+  return true;
 }
 function applyDamage(r, c, dmg, srcName, source, reflected=false) {
   const t = state.board[r][c];
@@ -2557,6 +2576,8 @@ function executeInstantSkill(skillId) {
     h.mana-=cost;
     h.cds.COUNTER=4;h.cds.RECOVER=4;
     h.counterUsed=true;
+    if(skillId==='COUNTER' && h.counterCharge>=COUNTER_CHARGE)h.stunGuard=true;
+    h.counterCharge=0;
     if(skillId==='COUNTER'){
       h.ward=cost;
     }else{
@@ -2618,7 +2639,7 @@ function executeInstantSkill(skillId) {
             requiemCells.push({ r: nr, c: nc });
             const dist = Math.max(Math.abs(dr), Math.abs(dc));
             if (dist === 1) {
-              t.stunned = 2;
+              stun(t);
               applyDamage(nr, nc, 150, "Requiem");
             } else {
               applyDamage(nr, nc, 80, "Requiem (волна)");
@@ -2692,8 +2713,7 @@ function executeTargetSkill(skillId, r, c) {
     if(state.board[r][c]===victim){
       if(hook){
         // The first decrement happens when the victim's turn starts.
-        victim.stunned=Math.max(victim.stunned||0,2);
-        state.log+=' Оглушение на 1 ход.';
+        if(stun(victim))state.log+=' Оглушение на 1 ход.';
       }
       if(to.r!==r || to.c!==c){
         state.board[r][c]=null;
@@ -2732,7 +2752,7 @@ function executeTargetSkill(skillId, r, c) {
       const nr = hr + dr * step, nc = hc + dc * step;
       if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) tornadoPath.push({ r: nr, c: nc });
       if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && state.board[nr][nc] && state.board[nr][nc].color !== state.turn) {
-        state.board[nr][nc].stunned = 2;
+        stun(state.board[nr][nc]);
         applyDamage(nr, nc, 140, "Tornado");
       }
     }
@@ -2740,8 +2760,7 @@ function executeTargetSkill(skillId, r, c) {
   } else if (skillId === "CS") {
     h.mana -= 90;
     h.cds.CS = 2;
-    state.board[r][c].stunned = 2;
-    state.log = `💫 Cold Snap оглушил фигуру на 1 ход (${cellName(r,c)})!`;
+    state.log = stun(state.board[r][c]) ? `💫 Cold Snap оглушил фигуру на 1 ход (${cellName(r,c)})!` : "Cold Snap: иммунитет к оглушению.";
   } else if (skillId === "ALACRITY") {
     const ally = state.board[r][c];
     h.mana -= 100; h.cds.ALACRITY = 3;
@@ -2765,7 +2784,7 @@ function executeTargetSkill(skillId, r, c) {
   } else if (skillId === "BLAST") {
     h.mana -= 100;
     h.cds.s1 = 3;
-    state.board[r][c].stunned = 2;
+    stun(state.board[r][c]);
     state.log = `⚡ Wraithfire Blast (${cellName(r, c)})!`;
     applyDamage(r, c, 150, "Blast");
   }
@@ -2805,13 +2824,18 @@ function executeMove(r1, c1, r2, c2, farm=false) {
       }
     }
     if(farm && target.hp<=0){
-      const [baseAtk,mana]=FARM_BONUS[target.type];
-      const atk=target.isForgeSpirit ? 0 : baseAtk;
-      const gained=Math.min(mana,500-attacker.mana);
+      const atk=target.isForgeSpirit ? 0 : FARM_BONUS[target.type];
+      const refund=target.type==='P' && !target.isForgeSpirit ? 30 : 35;
+      const gained=Math.min(refund,attacker.maxMana-attacker.mana);
       attacker.atk+=atk;
-      attacker.maxMana=Math.min(500,attacker.maxMana+mana);
       attacker.mana+=gained;
       state.log+=' Mana Break: '+(atk?'+'+atk+' атаки, ':'')+'+'+gained+' MP.';
+      if(doubleReady(attacker)){
+        const heal=Math.min(DOUBLE_HEAL,attacker.maxHp-attacker.hp);
+        attacker.hp+=heal;
+        delete attacker.breakTurn;
+        state.log+=' Двойное убийство! +'+heal+' HP.';
+      }else attacker.breakTurn=attacker.turnCount;
     }
     if (!state.board[r2][c2]) {
       triggerBoardAnimation({ type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
@@ -2866,6 +2890,7 @@ function endTurn(manual=false,skips=0) {
     const {p,r,c,host}=actor;
     // Healing is only available during the turn following a hit.
     delete p.lastHit;
+    if(p.heroKey==='AM')p.counterCharge=Math.min(COUNTER_CHARGE,(p.counterCharge||0)+1);
     if(p.rage) p.rage--;
     if(p.scurry) p.scurry--;
     if(host && --host.infest===0) emerge(r,c,true);
@@ -2937,6 +2962,7 @@ function endTurn(manual=false,skips=0) {
         if (hero?.type === "H") {
           delete hero.ward;
           delete hero.counterUsed;
+          delete hero.stunGuard;
           hero.turnCount++;
           if (hero.invis > 0) hero.invis--;
           if (hero.noMana) hero.noMana--;

@@ -170,6 +170,8 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  assert.equal(visible.board[5][4].mana,undefined)
  assert.equal(visible.board[5][4].ward,undefined)
  assert.equal(visible.board[5][4].counterUsed,undefined)
+ assert.equal(visible.board[5][4].counterCharge,undefined)
+ assert.equal(visible.board[5][4].stunGuard,undefined)
  assert.equal(visible.board[5][4].cds.RECOVER,undefined)
  assert.doesNotMatch(JSON.stringify(visible),/COUNTER|Counterspell/)
  enemy.send({type:'ACTION',revision:1,payload:{type:'INSTANT',skill:'AIM'}})
@@ -513,8 +515,8 @@ test('Turbo and ranked bans restrict the new roster',()=>{
  }
 })
 
-test('Mana Break requires a lethal adjacent hit and grants permanent growth',()=>{
- for(const [col,atk,mp] of [[-1,30,40],[1,40,60],[2,40,60],[0,55,80],[3,70,100]]){
+test('Mana Break requires a lethal adjacent hit and restores current mana only',()=>{
+ for(const [col,atk,mp] of [[-1,30,30],[1,40,35],[2,40,35],[0,55,35],[3,70,35]]){
    const {board,cast}=duel('AM','WK')
    const hero=board[7][4]
    const row=col<0?1:0, c=col<0?0:col
@@ -527,7 +529,7 @@ test('Mana Break requires a lethal adjacent hit and grants permanent growth',()=
    cast('MANA_BREAK',6,4)
    assert.equal(board[6][4],hero)
    assert.equal(hero.atk,210+atk)
-   assert.equal(hero.maxMana,220+mp)
+   assert.equal(hero.maxMana,220)
    assert.equal(hero.mana,220-55+mp)
    assert.equal(hero.cds.MANA_BREAK||0,0)
  }
@@ -608,21 +610,30 @@ test('Mana Break grants mana but no attack for a summoned Forge Spirit',()=>{
  instant('FORGE')
  cast('MANA_BREAK',6,4)
  assert.equal(hero.atk,210)
- assert.equal(hero.mana,205)
- assert.equal(hero.maxMana,260)
+ assert.equal(hero.mana,200)
+ assert.equal(hero.maxMana,220)
 })
-test('Mana Break caps both mana pools at 500 without limiting attack growth',()=>{
- for(const mp of [490,500]){
-   const {board,cast}=duel('AM','SF')
-   const hero=board[7][4]
-   hero.maxMana=hero.mana=mp
-   board[6][4]=board[0][3];board[0][3]=null
-   board[6][4].hp=100
-   cast('MANA_BREAK',6,4)
-   assert.equal(hero.mana,500)
-   assert.equal(hero.maxMana,500)
-   assert.equal(hero.atk,280)
+test('Mana Break heals once per pair of consecutive own turns, capped at max HP',()=>{
+ const {board,cast,move}=duel('AM','SF')
+ const hero=board[7][4]
+ hero.hp=680
+ for(const r of [6,5,4,3]){
+   board[r][4]=board[1][r];board[1][r]=null
+   cast('MANA_BREAK',r,4)
+   assert.equal(hero.hp,({6:680,5:730,4:730,3:750})[r])
+   assert.equal(hero.maxMana,220)
+   if(r>3)move(1,r-4,2,r-4)
  }
+})
+test('Intervening own turn breaks the Mana Break pair',()=>{
+ const {board,cast,move}=duel('AM','SF')
+ const hero=board[7][4]
+ hero.hp=600
+ for(const r of [6,5]){board[r][4]=board[1][r];board[1][r]=null}
+ cast('MANA_BREAK',6,4)
+ move(1,0,2,0);move(6,1,5,1);move(1,1,2,1)
+ cast('MANA_BREAK',5,4)
+ assert.equal(hero.hp,600)
 })
 
 test('Scurry extends movement only for two turns and skips three mana ticks',()=>{
@@ -927,4 +938,69 @@ test('Enemy Infest delayed exit costs 247 HP and restores the surviving queen',(
  assert.equal(queen.hp,350)
  assert.equal(queen.color,'b')
  assert.ok(board.flat().includes(hero))
+})
+
+test('Counterspell charges after six own turns, stays ready, and still has a four-turn cooldown',()=>{
+ for(const wait of [4,5,6,7]){
+   const {board,move,instant,cast}=duel('AM','WK')
+   const hero=board[7][4],king=board[0][4]
+   instant('COUNTER')
+   for(let i=0;i<wait;i++){
+     move(6,i,5,i);move(1,i,2,i)
+     if(i<3)instant('COUNTER',false)
+   }
+   assert.equal(hero.counterCharge,Math.min(wait,6))
+   instant('COUNTER')
+   assert.equal(hero.counterCharge,0)
+   assert.equal(hero.cds.COUNTER,4)
+   assert.equal(hero.stunGuard===true,wait>=6)
+   board[0][4]=null;board[5][4]=king;board[6][4]=null
+   move(6,7,5,7)
+   cast('BLAST',7,4)
+   assert.equal(hero.hp,750)
+   assert.equal(king.hp,900)
+   assert.equal(hero.stunned,wait>=6?0:1)
+   assert.equal(hero.stunGuard,undefined)
+   assert.equal(hero.ward,undefined)
+ }
+})
+test('Charged shield prevents the Hook stun even after reflecting its damage',()=>{
+ const {board,instant,move,cast}=duel('AM','PUDGE')
+ const hero=board[7][4],pudge=board[0][4]
+ board[0][4]=null;board[5][4]=pudge;board[6][4]=null
+ hero.counterCharge=6
+ instant('COUNTER')
+ move(6,0,5,0)
+ cast('HOOK',7,4)
+ assert.equal(board[6][4],hero)
+ assert.equal(hero.stunned,0)
+ assert.equal(hero.hp,750)
+ assert.equal(pudge.hp,820)
+})
+test('An unused Counterspell charges equally for both colors and stops Cold Snap',()=>{
+ const {board,move,instant,cast}=duel('INV','AM')
+ const hero=board[0][4],inv=board[7][4]
+ for(let i=0;i<6;i++){
+   move(6,i,5,i)
+   assert.equal(hero.counterCharge||0,i)
+   move(1,i,2,i)
+ }
+ inv.spells=['SS','GW','CS','TORNADO'];inv.invoked=['CS','SS']
+ board[7][4]=null;board[4][4]=inv
+ move(6,6,5,6)
+ instant('COUNTER')
+ move(1,6,2,6)
+ cast('CS',0,4)
+ assert.equal(hero.stunned,0)
+ assert.equal(hero.stunGuard,undefined)
+})
+test('Recovery consumes the same charge but does not grant stun protection',()=>{
+ const {board,instant}=duel('AM','SF')
+ const hero=board[7][4]
+ hero.hp=500;hero.lastHit=200;hero.counterCharge=6
+ instant('RECOVER')
+ assert.equal(hero.hp,600)
+ assert.equal(hero.stunGuard,undefined)
+ assert.equal(hero.counterCharge,0)
+ instant('COUNTER',false)
 })

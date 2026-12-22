@@ -49,7 +49,7 @@ function identify(m,token){
  return {id:'tg'+user.id,name:String(user.first_name||'Игрок').slice(0,32),verified:true}
 }
 // Bump when the combat rules change. Old games have no reliable hero data.
-const BALANCE='70e3c2f'
+const BALANCE='AM-2'
 function record(r,side,action){
  if(r.moves.length>=2048){r.truncated=true;return}
  let row
@@ -197,7 +197,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
            return publicHero
          }
          if(p.heroKey!=='AM')return p
-         const {ward,counterUsed,lastHit,mana,cds,...publicHero}=p
+         const {ward,counterUsed,counterCharge,stunGuard,lastHit,mana,cds,...publicHero}=p
          const {COUNTER,RECOVER,...publicCooldowns}=cds
          return {...publicHero,cds:publicCooldowns}
        }))
