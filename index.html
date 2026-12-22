@@ -567,6 +567,8 @@ let castSkill = null;
 let invokerHelpOpen = false;
 let actionLock = false;
 let pendingActionId = null;
+let snapshotId = 0;
+let nextSyncCheck = 0;
 let actionSequence = 0;
 let lastProcessedActionId = null;
 let boardAnimation = null;
@@ -599,6 +601,7 @@ function connectMqtt(code, isHost, onReady) {
     document.getElementById("lobby-status").innerText = "Библиотека сети ещё грузится, нажми ещё раз через секунду...";
     return;
   }
+  snapshotId = 0;
   lockLobby(true);
   topicName = "dotachess_vladislav_modes3/" + code;
   let brokerIdx = 0;
@@ -649,6 +652,8 @@ function connectMqtt(code, isHost, onReady) {
     });
 
     client.on("error", () => {
+      // После входа остаёмся на брокере комнаты. MQTT сам восстановит соединение.
+      if (!firstConnect) return;
       client.end();
       if (brokerIdx + 1 < MQTT_BROKERS.length) {
         brokerIdx++;
@@ -667,7 +672,7 @@ function sendNetMsg(obj) {
     // Send a fresh clock snapshot without resetting the host's running clock.
     const clockState = { ...obj.state, time: { ...obj.state.time } };
     if (clockState.turn && !clockState.winner) clockState.time[clockState.turn] = left(clockState.turn);
-    obj = { ...obj, pauseMs: Math.max(0,pauseUntil-Date.now()), state: { ...clockState, sunstrikes: [] } };
+    obj = { ...obj, snapshotId: ++snapshotId, pauseMs: Math.max(0,pauseUntil-Date.now()), state: { ...clockState, sunstrikes: [] } };
   }
   if(obj.type==='HOST')obj.ban=ban;
   if (mqttClient && mqttClient.connected) {
@@ -777,6 +782,7 @@ function handleNetMsg(msg) {
       updatePickUI();
       if (picks.w && picks.b) initMatch();
     } else if (msg.type === "RESYNC") {
+      if (state && msg.snapshotId === snapshotId && msg.revision === state.revision) return;
       if (state) sendNetMsg({ type: "STATE", state, animation: boardAnimation });
     } else if (msg.type === "ACTION") {
       const actionId = typeof msg.actionId === "string" ? msg.actionId : null;
@@ -808,6 +814,11 @@ function handleNetMsg(msg) {
       updatePickUI();
     } else if (msg.type === "STATE" && isValidNetworkState(msg.state)) {
       if(!validBreak(msg.state)||!Number.isFinite(msg.pauseMs)||msg.pauseMs<0||msg.pauseMs>3600000)return;
+      if (msg.snapshotId !== undefined) {
+        if (!Number.isSafeInteger(msg.snapshotId) || msg.snapshotId <= snapshotId) return;
+        snapshotId = msg.snapshotId;
+      }
+      nextSyncCheck = performance.now() + 3500;
       state = msg.state;
       pauseUntil=state.paused?Date.now()+msg.pauseMs:0;
       tickStart=performance.now();
@@ -1351,10 +1362,7 @@ function dispatchAction(payload) {
     pendingActionId = actionId;
     renderAll();
     sendNetMsg({ type: "ACTION", payload: { ...payload, clockRemaining: left(mySide) }, actionId });
-    // Не разблокируем ход вслепую: запрашиваем у ведущего актуальное состояние.
-    setTimeout(() => {
-      if (actionLock && pendingActionId === actionId) sendNetMsg({ type: "RESYNC" });
-    }, 3500);
+    nextSyncCheck = performance.now() + 3500;
   } else {
     handleRemoteAction(payload);
   }
@@ -2073,7 +2081,17 @@ function clockText(ms){
  const n=Math.ceil(ms/1000);
  return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
 }
-let lastPauseSync=0;
+// Проверяем доставку даже тогда, когда гость ещё не сделал ни одного хода.
+function checkSnapshot(){
+  if(mode !== "online" || mySide !== "b" || !hostClientId || state?.winner) return;
+  if(!state && !picks.b) return;
+  if(performance.now() < nextSyncCheck) return;
+  nextSyncCheck = performance.now() + 3500;
+  // Если пропало само действие, нужен ответ даже при совпадении версий.
+  const force = actionLock || !state || (state.paused && Date.now() >= pauseUntil);
+  sendNetMsg(force ? {type:"RESYNC"} : {type:"RESYNC", snapshotId, revision:state.revision});
+}
+setInterval(checkSnapshot, 500);
 function updateClock(){
  if(!state||state.winner)return;
  if(state.paused){
@@ -2081,9 +2099,6 @@ function updateClock(){
   if(!remaining&&mySide==='w')resumeMatch();
   else{
    el('socialText').textContent=remaining?'Пауза · '+clockText(remaining):'Синхронизация…';
-   if(!remaining&&Date.now()-lastPauseSync>2000){
-    lastPauseSync=Date.now();sendNetMsg({type:'RESYNC'});
-   }
   }
  }
  const ms=left(state.turn);
