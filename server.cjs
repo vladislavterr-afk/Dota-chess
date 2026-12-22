@@ -170,6 +170,9 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
      for(const id of [r.w,r.b])if(online.has(id))profile(online.get(id)).catch(()=>{})
    }catch{console.error('Result write failed, retrying');setTimeout(()=>{r.saving=save(r)},5000)}
  }
+ function visibleRevision(r,side){
+   return r.game.state.revision-(r.privateActions?.[side]||0)
+ }
  function sync(r,only){
    const view=r.game?.snapshot()
    const cues=r.game?.takeVoices()
@@ -199,7 +202,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
          return {...publicHero,cds:publicCooldowns}
        }))
        const hidden=board.some((row,i)=>row.some((p,j)=>!p&&view.state.board[i][j]))
-       const revision=view.state.revision-(r.privateActions?.[side]||0)
+       const revision=visibleRevision(r,side)
        visible={...view,state:{...view.state,board,revision,hidden},animation:hidden?null:view.animation}
      }
      // Keep cues out of the shared snapshot, including private casts and invisible moves.
@@ -244,7 +247,20 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
  async function handle(ws,m){
    const {id,verified}=ws.user
    if(m.type==='STATS')return report(ws,m)
-   if(m.type==='PING')return send(ws,{type:'PONG'})
+   if(m.type==='PING'){
+     // Check only this socket's view. Private casts must not trigger an opponent update.
+     const r=active.get(id)
+     if(m.code && !r)return send(ws,{type:'PONG',ended:m.code})
+     if(m.code && r?.game){
+       const side=r.w===id?'w':'b'
+       const state=r.game.state
+       if(m.force || m.code!==r.code || m.side!==side || m.turn!==state.turn ||
+          m.revision!==visibleRevision(r,side) || m.paused!==state.paused || state.winner){
+         return sync(r,side)
+       }
+     }
+     return send(ws,{type:'PONG'})
+   }
    // A new room request can arrive while the last result is still being committed.
    const previous=active.get(id)
    if(previous?.saving && ['CREATE','JOIN','QUEUE'].includes(m.type)){

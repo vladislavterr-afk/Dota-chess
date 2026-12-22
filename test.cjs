@@ -149,10 +149,24 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  const own=(await mage.read('ROOM')).state
  assert.equal(own.board[7][4].ward,80)
  assert.equal(own.board[7][4].mana,140)
+ const check={type:'PING',code:room.code,side:'b',revision:0,turn:'w',paused:false}
+ enemy.send(check)
+ assert.deepEqual(await enemy.read('PONG'),{type:'PONG'})
  mage.send({type:'ACTION',revision:own.revision,payload:{type:'CAST',skill:'BLINK',r:5,c:4}})
  const visible=(await enemy.read('ROOM')).state
  assert.equal(visible.turn,'b')
  assert.equal(visible.revision,1)
+ // Repair a missed frame and a wrong turn even with an otherwise matching revision.
+ for(const ping of [check,{...check,revision:1},{...check,turn:'b',revision:1,force:true}]){
+   enemy.send(ping)
+   const recovered=await enemy.read('ROOM')
+   assert.equal(recovered.side,'b')
+   assert.equal(recovered.state.turn,'b')
+   assert.equal(recovered.state.revision,1)
+   assert.equal(recovered.state.board[5][4].ward,undefined)
+ }
+ enemy.send({...check,turn:'b',revision:1})
+ assert.deepEqual(await enemy.read('PONG'),{type:'PONG'})
  assert.equal(visible.board[5][4].mana,undefined)
  assert.equal(visible.board[5][4].ward,undefined)
  assert.equal(visible.board[5][4].counterUsed,undefined)

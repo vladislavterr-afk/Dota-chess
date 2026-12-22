@@ -1105,11 +1105,23 @@ function returnToLobby(){
  if(connected)statusLine(verified?'Telegram подключён':'Для рейтинга открой игру в Telegram')
  else if(!connectionBlocked)connect()
 }
+function liveMatch(){
+ return mode==='online' && state && !state.winner && roomCode
+}
+function probeMatch(force=false){
+ if(document.hidden||connectionBlocked||probeTimer||!connected)return
+ const ping={type:'PING'}
+ if(liveMatch())Object.assign(ping,{code:roomCode,side:mySide,turn:state.turn,
+   revision:state.revision,paused:state.paused,force:force||actionLock})
+ if(!sendNetMsg(ping))return
+ probeTimer=setTimeout(expireConnection,3000)
+}
+// No database access or board transfer while the two views agree.
+setInterval(()=>{if(liveMatch())probeMatch()},4000)
 function resumeConnection(){
  if(document.hidden||connectionBlocked)return
  if(!connected)return connect()
- if(probeTimer||!sendNetMsg({type:'PING'}))return
- probeTimer=setTimeout(expireConnection,3000)
+ probeMatch()
 }
 function disconnected(code){
    statsAccess(false);el('myTelegramId').textContent=''
@@ -1121,6 +1133,7 @@ function disconnected(code){
      el('redeemStatus').textContent='Связь прервалась. Проверь скин после подключения.'
    }
    connectionBlocked=code===4001||code===4003
+   if(liveMatch()){actionLock=true;renderAll()}
    if(code===4001)return statusLine('Игра открыта в другом окне')
    if(code===4003)return statusLine('Ошибка входа. Открой игру заново через Telegram')
    statusLine('Восстанавливаем связь…')
@@ -1153,9 +1166,17 @@ function connect(){
  }
  socket.onclose=e=>disconnected(e.code)
  socket.onmessage=e=>{
-   clearTimeout(probeTimer);probeTimer=null
    const m=JSON.parse(e.data)
-   if(m.type==='PONG')return
+   if(m.type==='PONG'||m.type==='ROOM'){
+     clearTimeout(probeTimer);probeTimer=null
+   }
+   if(m.type==='PONG'){
+     if(m.ended && liveMatch() && roomCode===m.ended){
+       returnToLobby()
+       statusLine('Партия больше не активна. Проверь историю матчей.')
+     }
+     return
+   }
    if(m.type==='EQUIP_SKIN'){
      savingSkin=false
      if(m.ok){
@@ -1176,6 +1197,7 @@ function connect(){
    if(m.type==='PROFILE'){
      statsAccess(m.stats===true)
      el('myTelegramId').textContent=m.telegramId?'Мой Telegram ID · '+m.telegramId:''
+     const rejoining=!connected && liveMatch()
      clearTimeout(loginTimer);connected=true;retry=1000;verified=m.verified
      el('account').textContent=m.player.name+(verified?' · '+m.player.mmr+' MMR':' · без рейтинга')
      el('recent').textContent=m.history.map(g=>new Date(g.played).toLocaleDateString('ru-RU')+' · '+formats[g.mode].name+' · '+g.name+' · '+(g.won?'Победа':'Поражение')+(g.rated?(g.won?' +25':' −25'):'')).join('\n')||'Пока нет партий'
@@ -1193,6 +1215,7 @@ function connect(){
        else if(telegramLaunch.inTelegram)statusLine('Гостевой вход. Telegram не передал данные аккаунта. Закрой игру и нажми «Играть» в чате @mobachessbot.')
        else statusLine('Для рейтинга открой игру в Telegram')
      }
+     if(rejoining)probeMatch()
      if(queued)sendNetMsg({type:'QUEUE'})
      return
    }
@@ -1229,7 +1252,10 @@ function connect(){
  }
 }
 window.addEventListener('online',resumeConnection)
-document.addEventListener('visibilitychange',resumeConnection)
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden){clearTimeout(probeTimer);probeTimer=null;resumeConnection()}
+})
+window.addEventListener('pageshow',resumeConnection)
 
 function copyRoomCode() {
   if (navigator.clipboard) navigator.clipboard.writeText(roomCode);
@@ -1665,6 +1691,9 @@ function renderAll() {
     ind.className = "turn-pill turn-my";
   } else if (state.paused) {
     ind.innerText = "Пауза";
+    ind.className = "turn-pill turn-enemy";
+  } else if (mode==='online' && !connected) {
+    ind.innerText = connectionBlocked?'Вход прерван':'Восстанавливаем связь…';
     ind.className = "turn-pill turn-enemy";
   } else if (actionLock) {
     ind.innerText = "Синхронизация...";
@@ -3059,7 +3088,7 @@ function updateClock(){
   else{
    el('socialText').textContent=remaining?'Пауза · '+clockText(remaining):'Синхронизация…';
    if(!remaining&&Date.now()-lastPauseSync>2000){
-    lastPauseSync=Date.now();sendNetMsg({type:'RESYNC'});
+    lastPauseSync=Date.now();probeMatch(true);
    }
   }
  }
