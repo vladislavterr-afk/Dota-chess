@@ -3,7 +3,7 @@ const fs = require('node:fs')
 // Only files matching the voice naming convention go into the playback catalogue.
 const voiceDir='assets/voices'
 const lines=fs.existsSync(voiceDir) ? fs.readdirSync(voiceDir,{withFileTypes:true})
-  .filter(entry=>entry.isFile() && /^(inv|sf|wk|ls|pudge|am|hw)-[a-z0-9_]+-\d+\.mp3$/.test(entry.name))
+  .filter(entry=>entry.isFile() && /^(inv|sf|wk|ls|pudge|am|hw|ui)-[a-z0-9_]+-\d+\.mp3$/.test(entry.name))
   .map(entry=>entry.name).sort() : []
 fs.writeFileSync('assets/voices.json',JSON.stringify(lines)+'\n')
 const html = fs.readFileSync('index.html','utf8')

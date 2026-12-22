@@ -795,6 +795,7 @@ test('Ranked skips a completely stunned side without charging its clock or skipp
   if(pawn)b[1][0]=p
   g.play('w',{type:'ACTION',revision:0,payload:{type:'CAST',skill:'BLAST',r:2,c:4}})
   assert.equal(s.turn,pawn?'b':'w')
+  assert.deepEqual(g.takeVoices().b,pawn?undefined:{side:'b',hero:'ui',event:'blocked'})
   assert.equal(s.time.b,1200000)
   assert.equal(ls.hp,590)
   assert.equal(ls.stunned,1)

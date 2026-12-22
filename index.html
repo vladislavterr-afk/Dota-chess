@@ -467,7 +467,7 @@ body:has(#heroBook[open]){overflow:hidden}
 <div class="container">
   <!-- ЭКРАН 1: ЛОББИ -->
   <div id="screen-lobby" class="card">
-    <button class="voice-toggle hidden" type="button" aria-label="Голоса героев"></button>
+    <button class="voice-toggle hidden" type="button" aria-label="Звук игры"></button>
     <h1><span>♞</span> DOTA CHESS</h1>
     <div id="formats" role="group" aria-label="Режим партии"></div>
     <div id="description" class="note" aria-live="polite"></div>
@@ -530,7 +530,7 @@ body:has(#heroBook[open]){overflow:hidden}
 
   <!-- ЭКРАН 2: ОЖИДАНИЕ И ПИК ГЕРОЕВ -->
   <div id="screen-pick" class="card hidden">
-    <button class="voice-toggle hidden" type="button" aria-label="Голоса героев"></button>
+    <button class="voice-toggle hidden" type="button" aria-label="Звук игры"></button>
     <h2>Выбор героя</h2>
 <div id="pickMode"></div><div id="invite"></div>
     <div id="room-share-area" class="hidden">
@@ -584,7 +584,7 @@ body:has(#heroBook[open]){overflow:hidden}
 
   <!-- ЭКРАН 3: ИГРОВАЯ ДОСКА -->
   <div id="screen-game" class="hidden" style="display:flex; flex-direction:column; gap:6px;">
-<div id="matchbar"><span id="modeName"></span><span id="clock"></span><button class="voice-toggle hidden" type="button" aria-label="Голоса героев"></button><button id="quit" onclick="quitGame()">Сдаться</button></div><div id="result" class="hidden"></div>
+<div id="matchbar"><span id="modeName"></span><span id="clock"></span><button class="voice-toggle hidden" type="button" aria-label="Звук игры"></button><button id="quit" onclick="quitGame()">Сдаться</button></div><div id="result" class="hidden"></div>
 <section id="social" class="hidden" aria-label="Общение с соперником">
   <div class="socialRow">
     <button id="alarm" aria-label="Предложить перерыв">⏰</button>
@@ -718,7 +718,7 @@ const voices=(()=>{
       button.classList.remove('hidden');
       button.setAttribute('aria-pressed',String(enabled));
       button.textContent=enabled?'🔊':'🔇';
-      button.title=enabled?'Выключить голоса героев':'Включить голоса героев';
+      button.title=enabled?'Выключить звук игры':'Включить звук игры';
     }
   }
   function toggle(){
@@ -769,7 +769,7 @@ const voices=(()=>{
       previous.set(options,file);
     }catch{} // Missing or unsupported files never interrupt a match.
   }
-  return {play,stop};
+  return {play,stop,cue:event=>play({hero:'ui',event})};
 })();
 
 // Подписи для игры без локальной папки с графикой.
@@ -1236,6 +1236,7 @@ function connect(){
    if(m.type!=='ROOM')return
    el('heroBook').close();
    queued=false;lockLobby(false);choose(m.format)
+   if(!m.state && m.paired && (!paired || roomCode!==m.code))voices.cue('ready')
    paired=m.paired;mySide=m.side;roomCode=m.code;picks=m.picks;ban=m.ban;ranked=m.rated
    el('screen-lobby').classList.add('hidden')
    if(!m.state){
@@ -2273,12 +2274,14 @@ function onCellClick(r, c) {
   if (!selected) {
     if (clicked && clicked.color === state.turn) {
       if (clicked.stunned > 0) {
+        voices.cue('blocked');
         state.log = "💫 Эта фигура оглушена!";
         renderAll();
         return;
       }
       const moves = getValidMoves(r, c);
       if (moves.length === 0) {
+        voices.cue('blocked');
         state.log = `⚠️ У фигуры на ${cellName(r, c)} нет доступных ходов!`;
         renderAll();
         return;
@@ -2305,12 +2308,14 @@ function onCellClick(r, c) {
 
   if (clicked && clicked.color === state.turn) {
     if (clicked.stunned > 0) {
+      voices.cue('blocked');
       state.log = "💫 Эта фигура оглушена!";
       renderAll();
       return;
     }
     const moves = getValidMoves(r, c);
     if (moves.length === 0) {
+      voices.cue('blocked');
       state.log = `⚠️ У фигуры на ${cellName(r, c)} нет доступных ходов!`;
       selected = null;
       renderAll();
@@ -2982,6 +2987,7 @@ function endTurn(manual=false,skips=0) {
   }
   // Advance effects once, without charging the blocked side's clock.
   if(skips<2 && !state.winner && getHero(state.turn) && (mode!=='lab'||state.lab.turns) && !hasTurnAction()){
+    triggerVoice({side:state.turn,hero:'ui',event:'blocked'});
     state.log+=' Нет действий. '+(state.turn==='w'?'Белые':'Чёрные')+' пропускают ход.';
     return endTurn(true,skips+1);
   }
@@ -3067,7 +3073,8 @@ function record(){
  const win=state.winner===mySide;
  const side=mode==='hotseat'?state.winner:mySide;
  voices.stop();
- voices.play({hero:picks[side],event:side===state.winner?'win':'loss'});
+ if(side===state.winner)voices.cue('win');
+ else voices.play({hero:picks[side],event:'loss'});
  const result=mode==='hotseat'?(state.winner==='w'?'Победили белые':'Победили чёрные'):win?'Победа':'Поражение';
  let suffix=ranked?(win?' +25 MMR':' −25 MMR'):'';
  if(mode!=='online'){
