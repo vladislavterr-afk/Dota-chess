@@ -49,7 +49,7 @@ function identify(m,token){
  return {id:'tg'+user.id,name:String(user.first_name||'Игрок').slice(0,32),verified:true}
 }
 // Bump when the combat rules change. Old games have no reliable hero data.
-const BALANCE='AM-2'
+const BALANCE='WK-1'
 function record(r,side,action){
  if(r.moves.length>=2048){r.truncated=true;return}
  let row

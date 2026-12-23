@@ -1285,12 +1285,11 @@ const HERO_GUIDE = {
   },
   "WK": {
     "color": "#8fe1b1",
-    "desc": "Выдерживает много ударов, лечится за добивания и может вернуться в бой после гибели.",
+    "desc": "Выдерживает много ударов, оглушает врагов и может вернуться в бой после гибели.",
     "tip": "Держи 150 маны в запасе. Если потратить её на оглушение, воскрешение не сработает.",
     "rows": [
       ["Wraithfire Blast", "skeleton_king_hellfire_blast", "100 MP · КД 3", "Бьёт на 1–3 клетки только по горизонтали или вертикали. Наносит 150 урона и оглушает на 1 ход. Между вами не должно быть преград."],
-      ["Reincarnation", "skeleton_king_reincarnation", "150 MP · КД 6", "Когда способность готова, смертельный удар автоматически тратит ману и возвращает героя с 400 HP. В начале матча способность заблокирована. Следи за счётчиком на кнопке."],
-      ["Вампиризм", null, "Пассивно", "Когда король добивает врага обычной атакой и занимает его клетку, он восстанавливает до 100 HP."]
+      ["Reincarnation", "skeleton_king_reincarnation", "150 MP · КД 6", "Когда способность готова, смертельный удар автоматически тратит ману и возвращает героя с 400 HP. В начале матча способность заблокирована. Следи за счётчиком на кнопке."]
     ]
   },
   "SF": {
@@ -2864,14 +2863,9 @@ function executeMove(r1, c1, r2, c2, farm=false) {
       triggerBoardAnimation({ type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
       state.board[r2][c2] = attacker;
       state.board[r1][c1] = null;
-      if (attacker.type === "H") {
-        if (attacker.heroKey === "SF") {
-          attacker.atk = Math.min(380, attacker.atk + 25);
-          state.log += " (+25 ATK за душу)";
-        } else if (attacker.heroKey === "WK") {
-          attacker.hp = Math.min(attacker.maxHp, attacker.hp + 100);
-          state.log += " (+100 HP вампиризм)";
-        }
+      if (attacker.type === "H" && attacker.heroKey === "SF") {
+        attacker.atk = Math.min(380, attacker.atk + 25);
+        state.log += " (+25 ATK за душу)";
       }
     } else {
       triggerBoardAnimation({ type: "skill", skill: "ATTACK", cells: [{ r: r2, c: c2 }] }, false);

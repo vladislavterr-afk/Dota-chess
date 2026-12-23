@@ -347,6 +347,16 @@ test('Rage respects blockers, disarm and expiration',()=>{
  move(1,1,2,1)
  move(7,4,5,3,false)
 })
+test('Wraith King captures a pawn without healing',()=>{
+ const {g,board,move}=duel('WK','LS')
+ const king=board[7][4]
+ king.hp=350
+ board[6][4]=board[1][4];board[1][4]=null
+ move(7,4,6,4)
+ assert.equal(board[6][4],king)
+ assert.equal(king.hp,350)
+ assert.doesNotMatch(g.state.log,/вампиризм/i)
+})
 test('Innate vampirism heals 10% of max HP even without Rage and never overheals',()=>{
  for(const [before,after] of [[350,424],[730,740],[740,740]]){
    const {g,board,move}=duel()
