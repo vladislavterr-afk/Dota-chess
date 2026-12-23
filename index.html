@@ -1893,10 +1893,10 @@ function renderControls(viewer) {
   let html = "";
   if(h.heroKey==='AM'){
     const guide=HERO_GUIDE.AM;
-    html+=`<aside id="am-tip" style="--hero:${guide.color}" ${amHelpOpen?'':'hidden'}><div><b>Mana Break</b> — добей соседнюю фигуру, чтобы усилить атаку до конца партии.</div>
-      <div><b>Blink</b> — прыгни ровно на 2 клетки по прямой или диагонали.</div>
-      <div><b>Counterspell</b> — отрази первый удар.</div>
-      <div><b>Вернуть HP</b> — вместо щита восстанови половину последнего урона.</div>
+    html+=`<aside id="am-tip" style="--hero:${guide.color}" ${amHelpOpen?'':'hidden'}><b>Добивай фигуры через Mana Break</b> — атака растёт до конца партии.
+      <div>Пешка +${FARM_BONUS.P} · конь или слон +${FARM_BONUS.N} · ладья +${FARM_BONUS.R} · ферзь +${FARM_BONUS.Q}. Дух не даёт атаки.</div>
+      <div>За пешку вернёшь 30 MP, за остальных — 35 MP.</div>
+      <div>Два добивания подряд за два своих хода вернут до ${DOUBLE_HEAL} HP. Максимумы HP и MP не растут.</div>
     </aside>`;
   }
 
