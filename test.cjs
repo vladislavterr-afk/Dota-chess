@@ -509,8 +509,18 @@ test('Infest penalty can end the match and cannot be skipped by clock timeout',(
  assert.equal(board[6][4],null)
 })
 test('Turbo and ranked bans restrict the new roster',()=>{
- for(const key of ['LS','PUDGE','AM','HW']){
+ const roster=['SF','WK','LS','PUDGE']
+ for(const w of roster)for(const b of roster){
+   if(w===b)continue
+   const {state}=engine('T',{w,b},'')
+   assert.equal(state.board[7][4].heroKey,w)
+   assert.equal(state.board[0][4].heroKey,b)
+   assert.deepEqual(state.time,{w:15000,b:15000})
+ }
+ for(const key of ['INV','AM','HW']){
    assert.equal(engine('T',{w:key,b:'SF'},'').state,undefined)
+ }
+ for(const key of ['LS','PUDGE','AM','HW']){
    assert.equal(engine('R',{w:'SF',b:key},key).state,undefined)
  }
 })

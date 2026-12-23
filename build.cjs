@@ -73,4 +73,5 @@ module.exports=function game(format,picks,ban,loadouts={}){
  }
 }
 module.exports.validSpells=validSpells
+module.exports.turboHeroes=TURBO_HEROES
 `)

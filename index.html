@@ -446,8 +446,9 @@ body:has(#heroBook[open]){overflow:hidden}
 #bookPage h4{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;font-size:15px;color:var(--hero);margin-bottom:4px}
 #bookPage small{margin-left:auto;color:#c5d5ef;font-size:12px;font-weight:500}
 #bookPage code{padding:1px 5px;background:#333e56;color:#fff;border-radius:4px;font-size:13px}
-#bookPage aside{border-left:3px solid var(--hero);background:#202b3d;padding:10px 12px;border-radius:0 8px 8px 0}
-#bookPage b{color:var(--hero)}
+#bookPage aside,#am-tip{border-left:3px solid var(--hero);background:#202b3d;padding:10px 12px;border-radius:0 8px 8px 0}
+#am-tip{font-size:13px;line-height:1.45}
+#bookPage b,#am-tip b{color:var(--hero)}
 #matchStats{font-size:13px;line-height:1.5}
 #matchStats select{min-width:0;flex:1;background:#1b2331;border:1px solid #475671;color:#eee;padding:9px 2px;border-radius:7px}
 #matchStats .row{margin:8px 0}
@@ -842,6 +843,7 @@ const FILES = {
   REBIRTH: "skeleton_king_reincarnation.png"
 };
 
+const TURBO_HEROES = ['SF','WK','LS','PUDGE'];
 const HERO_BASE = {
   HW: {name:"Hoodwink", hp:750, mana:325, regen:30, atk:180, file:FILES.HW},
   AM: {name:"Anti-Mage", hp:750, mana:220, regen:25, atk:210, file:FILES.AM},
@@ -926,6 +928,7 @@ let loadouts={};
 let state = null;
 let selected = null;
 let castSkill = null;
+let amHelpOpen = false;
 let invokerHelpOpen = false;
 let actionLock = false;
 let pendingActionId = null;
@@ -1086,7 +1089,7 @@ function returnToLobby(){
  el('spellDialog').close();loadouts={};
  mode='online';mySide='w';roomCode='';paired=false;picks={w:null,b:null};ban=null
  state=selected=castSkill=labPlacement=null
- actionLock=queued=ranked=saved=thinking=invokerHelpOpen=false
+ actionLock=queued=ranked=saved=thinking=amHelpOpen=invokerHelpOpen=false
  pauseUntil=lastPauseSync=0
  for(const id of ['screen-game','screen-pick','room-share-area','result','bubble','lab','labTools','skip'])el(id).classList.add('hidden')
  el('board').replaceChildren()
@@ -1873,6 +1876,7 @@ function renderHud(elId, side, viewer) {
       <div class="bar-txt"><span>MP</span><span>${isHidden||hiddenMana ? "???" : mp + "/" + h.maxMana}</span></div>
       <div class="bar-bg"><div class="bar-mp" style="width:${isHidden||hiddenMana ? 100 : mpPct}%"></div></div>
     </div>
+    ${side===viewer && h.heroKey==='AM' && !state.winner ? `<button class="invoker-help-btn" onclick="toggleAmHelp()" aria-label="Как играть за Антимага" aria-expanded="${amHelpOpen}" aria-controls="am-tip">?</button>` : ''}
   `;
 }
 
@@ -1887,6 +1891,14 @@ function renderControls(viewer) {
   const canAct = isMyTurn() && h.stunned === 0;
 
   let html = "";
+  if(h.heroKey==='AM'){
+    const guide=HERO_GUIDE.AM;
+    html+=`<aside id="am-tip" style="--hero:${guide.color}" ${amHelpOpen?'':'hidden'}><div><b>Mana Break</b> — добей соседнюю фигуру, чтобы усилить атаку до конца партии.</div>
+      <div><b>Blink</b> — прыгни ровно на 2 клетки по прямой или диагонали.</div>
+      <div><b>Counterspell</b> — отрази первый удар.</div>
+      <div><b>Вернуть HP</b> — вместо щита восстанови половину последнего урона.</div>
+    </aside>`;
+  }
 
   if (h.heroKey === "INV") {
     const recipe=INVOKER_RECIPES[[...h.orbs].sort().join("")];
@@ -2215,6 +2227,12 @@ function castIceWall() {
   castSkill = null;
   dispatchAction({type:"ICEWALL", direction});
 }
+function toggleAmHelp() {
+  amHelpOpen=!amHelpOpen;
+  el('am-tip').hidden=!amHelpOpen;
+  el('hud-bottom').querySelector('button').setAttribute('aria-expanded',String(amHelpOpen));
+}
+
 function toggleInvokerHelp() {
   invokerHelpOpen = !invokerHelpOpen;
   renderAll();
@@ -3001,7 +3019,7 @@ const el=id=>document.getElementById(id);
 el('matchStats').ontoggle=()=>fetchStats()
 for(const id of ['statsMode','statsVersion','reloadStats'])el(id)[id==='reloadStats'?'onclick':'onchange']=()=>fetchStats()
 const formats={
- T:{name:'TURBO',color:'#67e6bb',icon:'M14 1 4 14h7L9 23l11-14h-7z',sub:'15 с на ход · SF и WK',info:'Оба героя со всеми способностями. Без рейтинга.'},
+ T:{name:'TURBO',color:'#67e6bb',icon:'M14 1 4 14h7L9 23l11-14h-7z',sub:'15 с на ход · 4 героя',info:'Shadow Fiend, Wraith King, Lifestealer и Pudge. Без рейтинга.'},
  A:{name:'ALL PICK',color:'#88bfff',icon:'M5 2h14l-2 5H7zm2 7h10v6l3 5H4l3-5zm-4 13h18v2H3z',sub:'30 с на ход · Все герои',info:'Обычная партия без рейтинга. Ориентир — 10–20 минут.'},
  R:{name:'RANKED',color:'#ffd183',icon:'M2 5l5 5 5-8 5 8 5-5-3 13H5zm3 15h14v2H5z',sub:RANKED_MINUTES+' мин каждому · Бан и выбор',info:'Чёрные могут исключить героя и выбирают первыми. Автоподбор через Telegram · ±25 MMR. По коду — без рейтинга.'}
 };
@@ -3027,7 +3045,7 @@ function choose(k){
  el('local').classList.toggle('hidden',k==='R');
  el('pickMode').textContent=f.name;
  el('pickMode').style.color=f.color;
- for(const key of ['INV','LS','PUDGE','AM','HW']) el('card-'+key).classList.toggle('hidden',k==='T');
+ for(const key of Object.keys(HERO_BASE)) el('card-'+key).classList.toggle('hidden',k==='T'&&!TURBO_HEROES.includes(key));
  document.querySelector('.hero-grid').style.gridTemplateColumns=k==='T'?'1fr 1fr':'repeat(3,1fr)';
  el('modeName').textContent=f.name;
  el('modeName').style.color=f.color;
@@ -3037,7 +3055,7 @@ function lockLobby(flag){
  document.querySelectorAll('#screen-lobby button:not(.voice-toggle),#screen-lobby input').forEach(b=>b.disabled=flag);
 }
 function allowed(key){
- return Object.hasOwn(HERO_BASE,key) && (format!=='T'||key==='SF'||key==='WK') && (format!=='R'||(ban!==null&&key!==ban));
+ return Object.hasOwn(HERO_BASE,key) && (format!=='T'||TURBO_HEROES.includes(key)) && (format!=='R'||(ban!==null&&key!==ban));
 }
 function draft(){
  const waiting=mode==='online'&&!paired;

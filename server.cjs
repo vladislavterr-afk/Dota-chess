@@ -358,7 +358,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
      const valid=k=>['SF','WK','INV','LS','PUDGE','AM','HW'].includes(k)
      if(r.format==='R'&&r.ban===null){
        if(side==='b'&&m.type==='BAN'&&(m.key===''||valid(m.key)))r.ban=m.key
-     }else if(m.type==='PICK'&&valid(m.hero)&&m.hero!==r.ban&&(r.format!=='T'||['SF','WK'].includes(m.hero))){
+     }else if(m.type==='PICK'&&valid(m.hero)&&m.hero!==r.ban&&(r.format!=='T'||engine.turboHeroes.includes(m.hero))){
        if(side!==(r.picks.b?'w':'b'))return error(ws,'Сейчас выбирает соперник.')
        if(m.hero===r.picks.b)return error(ws,'Этот герой уже занят чёрными.')
        if(m.hero==='INV'&&!engine.validSpells(m.spells))return error(ws,'Выбери ровно 4 разных заклинания Инвокера.')
