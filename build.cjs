@@ -3,7 +3,7 @@ const fs = require('node:fs')
 // Only files matching the voice naming convention go into the playback catalogue.
 const voiceDir='assets/voices'
 const lines=fs.existsSync(voiceDir) ? fs.readdirSync(voiceDir,{withFileTypes:true})
-  .filter(entry=>entry.isFile() && /^(inv|sf|wk|ls|pudge|am|hw|sb|ui)-[a-z0-9_]+-\d+\.mp3$/.test(entry.name))
+  .filter(entry=>entry.isFile() && /^(inv|sf|wk|ls|pudge|am|hw|sb|rub|ui)-[a-z0-9_]+-\d+\.mp3$/.test(entry.name))
   .map(entry=>entry.name).sort() : []
 fs.writeFileSync('assets/voices.json',JSON.stringify(lines)+'\n')
 const html = fs.readFileSync('index.html','utf8')
@@ -66,7 +66,8 @@ module.exports=function game(format,picks,ban,loadouts={},roomSeconds=null){
    },
    snapshot(){
      const time={w:left('w'),b:left('b')}
-     const view={state:{...state,time,sunstrikes:[]},pauseMs:Math.max(0,pauseUntil-Date.now()),animation}
+     const {lastCast,...publicState}=state
+     const view={state:{...publicState,time,sunstrikes:[]},pauseMs:Math.max(0,pauseUntil-Date.now()),animation}
      animation=null
      return view
    }

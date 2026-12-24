@@ -118,6 +118,7 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  const privateRoom=await w.read('ROOM')
  await new Promise(resolve=>setTimeout(resolve,1050)) // contact rate limit after ADD
  w.send({type:'INVITE',ref:friends[0].ref})
+ assert.match((await w.read('ERROR')).text,/Приглашение отправлено/)
  const invite=await k.read('INVITE')
  assert.equal(invite.code,privateRoom.code)
  assert.equal(invite.seconds,25)
@@ -214,6 +215,25 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  assert.equal(next.board[0][4].mana,undefined)
  mage.send({type:'ACTION',revision:next.revision,payload:{type:'MOVE',r1:6,c1:0,r2:5,c2:0}})
  assert.equal((await enemy.read('ROOM')).state.board[0][4].shot,230)
+
+ const sb=await client(5),rub=await client(6)
+ sb.send({type:'CREATE',format:'A'})
+ const code=(await sb.read('ROOM')).code
+ rub.send({type:'JOIN',code})
+ await sb.read('ROOM');await rub.read('ROOM')
+ rub.send({type:'PICK',hero:'RUB'})
+ await sb.read('ROOM');await rub.read('ROOM')
+ sb.send({type:'PICK',hero:'SB'})
+ await sb.read('ROOM');await rub.read('ROOM')
+ sb.send({type:'ACTION',revision:0,payload:{type:'CAST',skill:'CHARGE',r:6,c:4}})
+ const afterCharge=(await rub.read('ROOM')).state
+ assert.equal(afterCharge.canSteal,true)
+ assert.equal(afterCharge.lastCast,undefined)
+ rub.send({type:'ACTION',revision:afterCharge.revision,payload:{type:'INSTANT',skill:'STEAL'}})
+ const copied=(await rub.read('ROOM')).state
+ assert.equal(copied.board[0][4].stolen,'CHARGE')
+ assert.equal(copied.board[0][4].mana,300)
+ assert.equal(copied.turn,'w')
 })
 
 function duel(w='LS',b='PUDGE'){
@@ -1071,7 +1091,7 @@ test('Charge stops before first contact on every ray and pushes once',()=>{
   assert.equal(b[3+3*dr][3+3*dc],target)
   assert.equal(target.stunned,1)
   assert.equal(hero.stunned,0)
-  assert.equal(hero.mana,150)
+  assert.equal(hero.mana,75)
   assert.equal(hero.cds.CHARGE,4)
   assert.equal(g.state.turn,'b')
  }
@@ -1102,7 +1122,7 @@ test('No charge through walls or on empty rays',()=>{
  g.state.iceWalls=[]
  b[1][4]=null;b[0][4]=null
  cast('CHARGE',6,4,false)
- assert.equal(b[7][4].mana,250)
+ assert.equal(b[7][4].mana,200)
 })
 test('Bash only targets a visible adjacent enemy and respects walls, occupancy and stun immunity',()=>{
  for(const obstacle of ['wall','piece','guard','none']){
@@ -1123,7 +1143,7 @@ test('Bash only targets a visible adjacent enemy and respects walls, occupancy a
   assert.equal(b[5][2],blocked?before:am)
   assert.equal(b[6][3],blocked?am:null)
   assert.equal(am.stunned,obstacle==='guard'?0:1)
-  assert.equal(hero.mana,175)
+  assert.equal(hero.mana,125)
   assert.equal(hero.cds.BASH,2)
  }
 })
@@ -1133,4 +1153,109 @@ test('Bash at the edge stuns without removing a piece',()=>{
  cast('BASH',7,5)
  assert.equal(b[7][5],enemy)
  assert.equal(enemy.stunned,1)
+})
+
+test('Telekinesis validates both clicks, damages only target and stuns both teams',()=>{
+ const {g,board:b}=duel('RUB','SB')
+ const hero=b[7][4],sb=b[0][4],pawn=b[1][0],ally=b[6][6]
+ assert.deepEqual([sb.hp,sb.mana,hero.hp,hero.mana],[600,200,650,350])
+ b[5][4]=sb;b[0][4]=null;b[4][7]=pawn;b[1][0]=null
+ function lift(r,c,dropR,dropC){
+   g.play('w',{type:'ACTION',revision:0,payload:{type:'CAST',skill:'TELE',r,c,dropR,dropC}})
+ }
+ lift(6,6,5,6);lift(4,7,5,6);lift(5,4,6,6);lift(5,4,5,7);lift(5,4)
+ g.state.iceWalls=[{cells:[{r:5,c:6}],turns:3}]
+ lift(5,4,5,6)
+ assert.equal(g.state.revision,0)
+ assert.equal(hero.mana,350)
+ g.state.iceWalls=[]
+ lift(5,4,5,6)
+ assert.equal(b[5][4],null)
+ assert.equal(b[5][6],sb)
+ assert.deepEqual([sb.hp,sb.stunned,pawn.hp,pawn.stunned,ally.hp,ally.stunned],[450,1,100,1,100,2])
+ assert.deepEqual([hero.mana,hero.cds.TELE,g.state.turn],[240,3,'b'])
+})
+test('Steal spends a turn, keeps the original, pays its full cost and replaces the slot',()=>{
+ const {g,board:b,instant,cast,move}=duel('RUB','PUDGE')
+ const hero=b[7][4],pudge=b[0][4]
+ instant('STEAL',false)
+ instant('ROT',false)
+ move(6,0,5,0)
+ instant('ROT')
+ move(1,0,2,0)
+ instant('STEAL')
+ assert.deepEqual([hero.stolen,hero.mana,g.state.turn],['ROT',300,'b'])
+ assert.equal(pudge.cds.ROT,2)
+ move(1,1,2,1)
+ instant('ROT')
+ assert.equal(hero.mana,245)
+ assert.equal(hero.rot,2)
+ move(6,1,5,1)
+ b[1][4]=null;b[2][4]=b[6][2];b[6][2]=null
+ cast('HOOK',2,4)
+ instant('STEAL')
+ assert.equal(hero.stolen,'HOOK')
+ move(1,2,2,2)
+ instant('ROT',false)
+ assert.equal(g.snapshot().state.lastCast,undefined)
+})
+test('Copied Charge uses 125 MP, stays equipped and respects its own cooldown',()=>{
+ const {board:b,cast,instant,move}=duel('SB','RUB')
+ cast('CHARGE',6,4)
+ instant('STEAL')
+ move(6,0,5,0)
+ const rub=b[0][4]
+ cast('CHARGE',1,4)
+ assert.deepEqual([rub.mana,rub.stolen,rub.cds.CHARGE],[210,'CHARGE',4])
+ move(6,1,5,1)
+ cast('CHARGE',1,4,false)
+})
+test('Stolen Sharpshooter unlocks the shot, not free repeated shots',()=>{
+ const {board:b,instant,move,cast}=duel('HW','RUB')
+ instant('AIM')
+ move(6,0,5,0)
+ instant('STEAL')
+ move(6,1,5,1)
+ b[1][4]=null
+ cast('SHOOT',6,4,false)
+ instant('AIM')
+ assert.equal(b[0][4].mana,210)
+ cast('SHOOT',6,4)
+ assert.equal(b[6][4],null)
+ assert.equal(b[0][4].cds.AIM,2)
+})
+test('Spell Steal copies real Invoker casts without requiring Rubick to invoke',()=>{
+ const {board:b,instant,move,cast}=duel('INV','RUB')
+ cast('SS',4,4)
+ instant('STEAL')
+ move(6,0,5,0)
+ cast('METEOR',1,4,false)
+ cast('SS',4,5)
+ assert.equal(b[0][4].mana,225)
+ assert.equal(b[0][4].cds.SS,3)
+})
+
+test('Copied Blast costs 100 and cannot be used as another hero spell',()=>{
+ const {board:b,instant,move,cast}=duel('WK','RUB')
+ b[6][4]=b[1][0];b[1][0]=null
+ cast('BLAST',6,4)
+ instant('STEAL')
+ move(6,1,5,1)
+ b[1][4]=b[6][2];b[6][2]=null
+ cast('RAZE',1,4,false)
+ cast('BLAST',1,4)
+ assert.equal(b[0][4].mana,235)
+ assert.equal(b[0][4].cds.s1,3)
+})
+test('Stolen Infest permits exit and returns Rubick to the board',()=>{
+ const {board:b,instant,move,cast}=duel('LS','RUB')
+ cast('INFEST',6,4)
+ move(6,0,5,0)
+ instant('STEAL')
+ instant('EXIT')
+ cast('INFEST',1,4)
+ assert.equal(b[1][4].guest.heroKey,'RUB')
+ instant('EXIT')
+ assert.equal(b[1][4].heroKey,'RUB')
+ assert.equal(b[1][4].mana,235)
 })

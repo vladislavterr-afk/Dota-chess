@@ -200,14 +200,15 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
            const {shot,mana,...publicHero}=p
            return publicHero
          }
-         if(p.heroKey!=='AM')return p
-         const {ward,counterUsed,counterCharge,stunGuard,lastHit,mana,cds,...publicHero}=p
+         if(p.heroKey!=='AM' && p.heroKey!=='RUB')return p
+         const {shot,ward,counterUsed,counterCharge,stunGuard,lastHit,mana,cds,...publicHero}=p
          const {COUNTER,RECOVER,...publicCooldowns}=cds
          return {...publicHero,cds:publicCooldowns}
        }))
        const hidden=board.some((row,i)=>row.some((p,j)=>!p&&view.state.board[i][j]))
        const revision=visibleRevision(r,side)
-       visible={...view,state:{...view.state,board,revision,hidden},animation:hidden?null:view.animation}
+       const canSteal=picks[side]==='RUB' && r.game.state.turn===side && !!r.game.state.lastCast?.[side==='w'?'b':'w']
+       visible={...view,state:{...view.state,board,revision,hidden,canSteal},animation:hidden?null:view.animation}
      }
      // Keep cues out of the shared snapshot, including private casts and invisible moves.
      send(ws,{type:'ROOM',code:r.code,side,seconds:r.seconds,paired:!!r.b,format:r.format,rated:r.rated,ban:r.ban,picks,...visible,
@@ -362,7 +363,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
    if(!r.game){
      if(m.type==='LEAVE')return cancel(r)
      if(!r.b)return error(ws,'Дождись соперника.')
-     const valid=k=>['SF','WK','INV','LS','PUDGE','AM','HW','SB'].includes(k)
+     const valid=k=>['SF','WK','INV','LS','PUDGE','AM','HW','SB','RUB'].includes(k)
      if(r.format==='R'&&r.ban===null){
        if(side==='b'&&m.type==='BAN'&&(m.key===''||valid(m.key)))r.ban=m.key
      }else if(m.type==='PICK'&&valid(m.hero)&&m.hero!==r.ban&&(r.format!=='T'||engine.turboHeroes.includes(m.hero))){

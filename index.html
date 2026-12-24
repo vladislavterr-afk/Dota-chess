@@ -181,6 +181,7 @@ const telegramLaunch = (() => {
   .cell.effect-CS::before { background: radial-gradient(circle, rgba(145,225,255,.95), rgba(80,180,255,.16) 68%, transparent 74%); }
   .cell.effect-BLAST::before, .cell.effect-REQUIEM::before { background: radial-gradient(circle, rgba(210,110,255,.9), rgba(120,50,220,.16) 68%, transparent 74%); }
   .cell.effect-ATTACK::before { background: radial-gradient(circle, rgba(255,100,70,.88), rgba(220,45,35,.14) 68%, transparent 74%); }
+  .cell.effect-TELE::before { background: radial-gradient(circle, #e5ff9e, #67df49bd 38%, transparent 72%); }
   .cell.effect-CHARGE::before, .cell.effect-BASH::before { background: radial-gradient(circle, #fff, #18cbf3c9 35%, transparent 75%); }
   .cell.effect-HOOK::before, .cell.effect-DISMEMBER::before { background: radial-gradient(circle, #ffdb9a, #ef382bbd 48%, transparent 75%); }
   .cell.effect-GW::before, .cell.effect-ORB::before, .cell.effect-INVOKE::before { background: radial-gradient(circle, rgba(100,220,170,.8), rgba(60,180,140,.12) 68%, transparent 74%); }
@@ -568,10 +569,15 @@ body:has(#heroBook[open]){overflow:hidden}
         <div class="name">Pudge</div>
         <div class="sub">900 HP | 240 ATK</div>
       </div>
+      <div class="hero-card" id="card-RUB" onclick="pickHero('RUB')">
+        <img data-asset="rubick.gif" alt="Rubick">
+        <div class="name">Rubick</div>
+        <div class="sub">650 HP | 180 ATK</div>
+      </div>
       <div class="hero-card" id="card-SB" onclick="pickHero('SB')">
         <img data-asset="spirit_breaker.png" alt="Spirit Breaker">
         <div class="name">Spirit Breaker</div>
-        <div class="sub">950 HP | 250 ATK</div>
+        <div class="sub">600 HP | 250 ATK</div>
       </div>
       <div class="hero-card" id="card-AM" onclick="pickHero('AM')">
         <img data-asset="antimage.png" alt="Anti-Mage">
@@ -840,6 +846,7 @@ applyStaticAssets();
 const FILES = {
   HW: "hoodwink.png",
   AM: "antimage.png",
+  RUB: "rubick.gif",
   SB: "spirit_breaker.png",
   PUDGE: "pudge.png",
   LS: "life_stealer.png",
@@ -862,7 +869,8 @@ const FILES = {
 
 const TURBO_HEROES = ['SF','WK','LS','PUDGE'];
 const HERO_BASE = {
-  SB: {name:"Spirit Breaker", hp:950, mana:250, regen:30, atk:250, file:FILES.SB},
+  RUB: {name:"Rubick", hp:650, mana:350, regen:35, atk:180, file:FILES.RUB},
+  SB: {name:"Spirit Breaker", hp:600, mana:200, regen:30, atk:250, file:FILES.SB},
   HW: {name:"Hoodwink", hp:750, mana:325, regen:30, atk:180, file:FILES.HW},
   AM: {name:"Anti-Mage", hp:750, mana:220, regen:25, atk:210, file:FILES.AM},
   PUDGE: {name:"Pudge", hp:900, mana:250, regen:30, atk:240, file:FILES.PUDGE},
@@ -892,8 +900,12 @@ const SHOT_BASE = 180;
 const SHOT_GAIN = 50;
 const SHOT_MAX = 450;
 const HERO_SKILLS = {
+  RUB: [
+    {id:'TELE', name:'Telekinesis', icon:'rubick_telekinesis', mana:110, cd:3, target:true, info:'Враг в радиусе 2 → бросок до 2 клеток. Цели 150 урона. Цель и все соседи оглушены на ход.'},
+    {id:'STEAL', name:'Spell Steal', icon:'rubick_spell_steal', mana:50, cd:0, ultimate:true, info:'Копирует последнее умение врага, заменяя прежнюю копию. Тратит ход.'}
+  ],
   SB: [
-    {id:'CHARGE',name:'Charge of Darkness',icon:'spirit_breaker_charge_of_darkness',mana:100,cd:4,target:true,info:'Выбери направление. Рывок до первой фигуры. Она и соседи, даже союзники, получают толчок и стан на 1 ход.'},
+    {id:'CHARGE',name:'Charge of Darkness',icon:'spirit_breaker_charge_of_darkness',mana:125,cd:4,target:true,info:'Выбери направление. Рывок до первой фигуры. Она и соседи, даже союзники, получают толчок и стан на 1 ход.'},
     {id:'BASH',name:'Greater Bash',icon:'spirit_breaker_greater_bash',mana:75,cd:2,target:true,info:'Отталкивает соседнего врага на 1 клетку и оглушает на 1 ход.'}
   ],
   HW: [
@@ -950,6 +962,7 @@ let loadouts={};
 let state = null;
 let selected = null;
 let castSkill = null;
+let liftedCell = null;
 let amHelpOpen = false;
 let invokerHelpOpen = false;
 let actionLock = false;
@@ -1313,11 +1326,19 @@ function copyRoomCode() {
 let labPlacement=null;
 // Lobby guide. Read stats and spell recipes from the combat definitions.
 const HERO_GUIDE = {
+  RUB: {
+    color:'#a8ed72',desc:'Меняет расстановку фигур и копирует последнее активное умение соперника.',
+    tip:'Бросай врага в центр его строя. Оглушение заденет и твоих соседних бойцов, включая самого Рубика.',
+    rows:[
+      ['Telekinesis','rubick_telekinesis','110 MP · КД 3','Выбери врага в радиусе 2 клеток, затем свободную клетку в радиусе 2 от него. Можно бросить на месте. Цель получает 150 урона. Она и все соседи оглушаются на 1 ход.'],
+      ['Spell Steal','rubick_spell_steal','50 MP','Тратит ход. Копия в третьем слоте остаётся до следующей кражи. За применение платишь обычную цену. Перезарядка у каждого игрока своя. Противник сохраняет способность. Пассивные умения и сферы не копируются.']
+    ]
+  },
   SB: {
     color:'#64defa',desc:'Разбивает строй противника и отбрасывает фигуры. Обе способности завершают ход и не наносят урона.',
     tip:'У края доски, стены или занятой клетки толчок не сдвинет фигуру, но оглушение сработает.',
     rows:[
-      ['Charge of Darkness','spirit_breaker_charge_of_darkness','100 MP · КД 4','Выбери направление по прямой или диагонали. Остановишься перед первой фигурой. Она отлетит вперёд на клетку, а её соседи — на клетку от неё. Все они, включая союзников, оглушаются на 1 ход. Сам Spirit Breaker не пострадает.'],
+      ['Charge of Darkness','spirit_breaker_charge_of_darkness','125 MP · КД 4','Выбери направление по прямой или диагонали. Остановишься перед первой фигурой. Она отлетит вперёд на клетку, а её соседи — на клетку от неё. Все они, включая союзников, оглушаются на 1 ход. Сам Spirit Breaker не пострадает.'],
       ['Greater Bash','spirit_breaker_greater_bash','75 MP · КД 2','Оттолкни соседнего врага на клетку от себя и оглуши на 1 ход. Можно бить по диагонали.']
     ]
   },
@@ -1353,7 +1374,7 @@ const HERO_GUIDE = {
   "HW": {
     "color": "#c7e48b",
     "desc": "Стреляет через всю доску. Пока Белка готовит выстрел, можно ходить другими фигурами.",
-    "tip": "Движение Белки или полученный урон отменяют зарядку. Оглушение сбрасывает накопленный урон до 180.",
+    "tip": "Движение героя или полученный урон отменяют зарядку. Оглушение сбрасывает накопленный урон до 180.",
     "rows": [
       ["Scurry", "hoodwink_scurry", "115 MP · КД 4", "На 2 хода можешь перемещаться до 2 клеток. Дальность атаки не растёт. Ход сохраняется, но мана не восстанавливается 3 хода."],
       ["Sharpshooter", "hoodwink_sharpshooter", "125 MP · КД 2", "Начни скрытую зарядку без траты хода. Сразу доступно 180 урона. Каждый следующий ход добавляет 50, максимум — 450."],
@@ -1772,7 +1793,7 @@ function renderAll() {
   }
 
   const validMoves = selected ? getValidMoves(selected.r, selected.c) : [];
-  const castTargets = castSkill ? getCastTargets(castSkill) : [];
+  const castTargets = castSkill==='LAND' ? landingCells(liftedCell.r,liftedCell.c) : castSkill ? getCastTargets(castSkill) : [];
 
   for (let i = 0; i < 8; i++) {
     for (let j = 0; j < 8; j++) {
@@ -2025,12 +2046,14 @@ function renderControls(viewer) {
       <span class="skill-title">Выйти · ${cellName(hObj.r,hObj.c)}</span>
       <span class="skill-meta" style="white-space:normal">Выход тратит ход. ${effect} ${warning}</span></div></button>`;
   } else if (HERO_SKILLS[h.heroKey]) {
-    for(const sp of HERO_SKILLS[h.heroKey]){
+    for(const sp of skillsFor(h)){
       if(sp.id==='SHOOT')continue;
-      const cd=h.cds[sp.id]||0;
+      const cd=h.cds[sp.cooldownKey||sp.id]||0;
       const noVictim=canAct && ['MANA_BREAK','CHARGE','BASH'].includes(sp.id) && !getCastTargets(sp.id).length;
       const blocked=!canAct || noVictim || h.disarmed>0 || !skillReady(h,sp);
       let hint=sp.info;
+      if(sp.id==='TELE' && castSkill==='LAND')hint='Теперь выбери клетку приземления.';
+      if(sp.id==='STEAL' && !canSteal(h))hint='Дождись первого заклинания соперника.';
       if(sp.id==='COUNTER'){
         const left=COUNTER_CHARGE-(h.counterCharge||0);
         hint=h.ward?(h.stunGuard?'Отражение и иммунитет к стану.':'Отражение первого удара.'):
@@ -2038,7 +2061,7 @@ function renderControls(viewer) {
           'Отражает первый удар без траты хода. До иммунитета к стану — '+left+' х.';
       }
       if(sp.id==='MANA_BREAK' && doubleReady(h))hint='Добей сейчас для лечения до 50 HP.';
-      const label = sp.id==='AIM' && h.shot ? 'Заряд · '+h.shot : sp.id==='COUNTER' && h.ward ? 'Щит активен' :
+      const label = sp.id===h.stolen?'✦ '+sp.name : sp.id==='AIM' && h.shot ? 'Заряд · '+h.shot : sp.id==='COUNTER' && h.ward ? 'Щит активен' :
         sp.id==='RECOVER' && h.lastHit ? 'Вернуть '+Math.floor(h.lastHit/2)+' HP' : sp.name;
       const cost = sp.id==='AIM' && h.shot ? 'Мана списана' : sp.mana+' MP'+(sp.cd?' · КД '+sp.cd:'');
       html += `<button class="skill-btn ${sp.ultimate?'ultimate':''} ${castSkill===sp.id?'active-cast':''}"
@@ -2073,6 +2096,7 @@ function renderControls(viewer) {
   if(h.heroKey==='LS' && !hObj.host){
     html+=`<div class="passive-skill"><strong>Вампиризм</strong> · +${LS_HEAL_PERCENT}% от макс. HP за убийство</div>`;
   }
+  if(h.heroKey==='RUB' && !h.stolen)html+='<div class="passive-skill">✦ Украденная способность · пусто</div>';
   if(h.shot){
     const ready=canAct && !h.disarmed && getCastTargets('SHOOT').length>0;
     html+=`<button class="btn btn-primary" onclick="toggleCast('SHOOT')" ${ready?'':'disabled'}>
@@ -2083,6 +2107,7 @@ function renderControls(viewer) {
   if (castSkill === "ICEWALL") {
     html += `<div class="icewall-controls"><button onclick="setIceWallDirection('up')" title="Вверх">↑</button><button onclick="setIceWallDirection('left')" title="Влево">←</button><button onclick="setIceWallDirection('down')" title="Вниз">↓</button><button onclick="setIceWallDirection('right')" title="Вправо">→</button><button class="wall-cast" onclick="castIceWall()">Поставить стену</button></div>`;
   }
+  if(castSkill==='LAND')html+='<strong style="color:#a8ed72">Выбери место приземления</strong>';
   if (castSkill) {
     html += `<button class="btn" style="padding:6px; font-size:12px;" onclick="cancelCast()">❌ Отменить выбор цели</button>`;
   }
@@ -2115,8 +2140,38 @@ function doubleReady(h){
   return h.breakTurn===h.turnCount-1 ||
     (mode==='lab' && !state.lab.turns && h.breakTurn===h.turnCount);
 }
+// Only successful active casts enter the copy slot. Follow-up actions belong to their parent.
+const copyableSkills=new Map([
+  ...Object.entries(HERO_SKILLS).filter(([key])=>key!=='RUB').flatMap(([,list])=>list.filter(sp=>sp.id!=='SHOOT')),
+  ...Object.values(INVOKER_RECIPES).map(sp=>({...sp,icon:sp.file.slice(0,-4),target:!['GW','FORGE'].includes(sp.id)})),
+  {id:'RAZE',name:'Shadowraze',mana:75,cd:2,target:true,cooldownKey:'s1'},
+  {id:'REQUIEM',name:'Requiem of Souls',mana:150,cd:REQUIEM_CD,cooldownKey:'s2'},
+  {id:'BLAST',name:'Wraithfire Blast',mana:100,cd:3,target:true,cooldownKey:'s1'}
+].map(sp=>[sp.id,{info:'Копия до следующей кражи.',icon:FILES[sp.id]?.slice(0,-4),...sp}]));
+function skillsFor(h){
+  const own=HERO_SKILLS[h.heroKey];
+  if(h.heroKey!=='RUB'||!h.stolen)return own;
+  const list=[...own,copyableSkills.get(h.stolen)];
+  if(h.stolen==='AIM')list.push(HERO_SKILLS.HW.find(sp=>sp.id==='SHOOT'));
+  return list;
+}
+function canSteal(h){
+  return !!(state.canSteal ?? state.lastCast?.[h.color==='w'?'b':'w']);
+}
+function landingCells(r,c){
+  const cells=[];
+  for(let i=Math.max(0,r-2);i<=Math.min(7,r+2);i++)
+    for(let j=Math.max(0,c-2);j<=Math.min(7,c+2);j++)
+      if((!state.board[i][j] || (i===r && j===c))&&!isWallAt(i,j))cells.push({r:i,c:j});
+  return cells;
+}
 function skillReady(h,sp){
-  if(h.mana<sp.mana || h.cds[sp.id]>0) return false;
+  if(sp.id==='STEAL'&&!canSteal(h))return false;
+  if(sp.id==='FORGE'){
+    const hero=getHero(h.color);
+    if(!getForgeSpawnCell(hero.r,hero.c,h.color))return false;
+  }
+  if(h.mana<sp.mana || h.cds[sp.cooldownKey||sp.id]>0) return false;
   if(sp.id==='AIM') return !h.shot;
   if(sp.id==='SHOOT') return !!h.shot;
   if(sp.id==='COUNTER' || sp.id==='RECOVER'){
@@ -2152,9 +2207,17 @@ function validateAction(act) {
     if(act.type==='ICEWALL' && !h.spells.includes('ICEWALL'))return false;
     if((act.type==='CAST'||act.type==='INSTANT') && !h.spells.includes(act.skill))return false;
   }
-  const sp=HERO_SKILLS[h.heroKey]?.find(s=>s.id===act.skill);
+  const sp=skillsFor(h)?.find(s=>s.id===act.skill);
+  if(act.type==='ICEWALL'){
+    if(!(h.heroKey==='INV' && h.invoked.includes('ICEWALL')) && !(h.heroKey==='RUB' && h.stolen==='ICEWALL'))return false;
+    if(h.mana<100 || h.cds.ICEWALL>0 || !['up','down','left','right'].includes(act.direction))return false;
+    const cells=getIceWallCells(hObj.r,hObj.c,act.direction);
+    return cells.length===4 && cells.every(pos=>!state.board[pos.r][pos.c]&&!isWallAt(pos.r,pos.c));
+  }
   if (sp && (act.type==='CAST'||act.type==='INSTANT')) {
-    if(!skillReady(h,sp)) return false;
+    if(sp.id==='ICEWALL'||!skillReady(h,sp))return false;
+    if(sp.id==='TELE' && (!Number.isInteger(act.r)||!Number.isInteger(act.c)||
+       !landingCells(act.r,act.c).some(t=>t.r===act.dropR && t.c===act.dropC)))return false;
     return sp.target ? act.type==='CAST' && getCastTargets(sp.id).some(t=>t.r===act.r && t.c===act.c)
                      : act.type==='INSTANT';
   }
@@ -2178,11 +2241,6 @@ function validateAction(act) {
     return false;
   }
 
-  if (act.type === "ICEWALL") {
-    if (h.heroKey !== "INV" || !h.invoked.includes("ICEWALL") || h.mana < 100 || h.cds.ICEWALL > 0 || !["up","down","left","right"].includes(act.direction)) return false;
-    const cells = getIceWallCells(hObj.r,hObj.c,act.direction);
-    return cells.length === 4 && cells.every(pos => !state.board[pos.r][pos.c] && !isWallAt(pos.r,pos.c));
-  }
 
   if (act.type === "CAST") {
     if (!Number.isInteger(act.r) || !Number.isInteger(act.c) || act.r < 0 || act.r > 7 || act.c < 0 || act.c > 7) return false;
@@ -2234,6 +2292,12 @@ function handleRemoteAction(act, fromRemote = false) {
   if (!hObj) return false;
   const h = hObj.p;
 
+  const id=act.type==='ICEWALL'?'ICEWALL':act.type==='CAST'||act.type==='INSTANT'?act.skill:null;
+  const copied=id==='SHOOT'?'AIM':id;
+  if(copyableSkills.has(copied)){
+    state.lastCast??={};
+    state.lastCast[state.turn]=copied;
+  }
   triggerVoice(actionVoice(act,h.heroKey));
   if (act.type === "ORB") {
     triggerBoardAnimation(h.invis ? null : { type: "skill", skill: "ORB", cells: [{ r: hObj.r, c: hObj.c }] }, false);
@@ -2254,7 +2318,7 @@ function handleRemoteAction(act, fromRemote = false) {
   } else if (act.type === "ICEWALL") {
     executeIceWall(act.direction);
   } else if (act.type === "CAST") {
-    executeTargetSkill(act.skill, act.r, act.c);
+    executeTargetSkill(act.skill, act.r, act.c, act.dropR, act.dropC);
   } else if (act.type === "MOVE") {
     executeMove(act.r1, act.c1, act.r2, act.c2);
   }
@@ -2323,8 +2387,19 @@ function onCellClick(r, c) {
   if (!isMyTurn()) return;
 
   if (castSkill) {
-    const targets = getCastTargets(castSkill);
+    const targets = castSkill==='LAND' ? landingCells(liftedCell.r,liftedCell.c) : getCastTargets(castSkill);
     if (targets.some(t => t.r === r && t.c === c)) {
+      if(castSkill==='TELE'){
+        liftedCell={r,c};
+        castSkill='LAND';
+        renderAll();
+        return;
+      }
+      if(castSkill==='LAND'){
+        castSkill=null;
+        dispatchAction({type:'CAST',skill:'TELE',...liftedCell,dropR:r,dropC:c});
+        return;
+      }
       const sk = castSkill;
       castSkill = null;
       dispatchAction({ type: "CAST", skill: sk, r, c });
@@ -2558,7 +2633,9 @@ function getCastTargets(skillId) {
       const ar = Math.abs(dr), ac = Math.abs(dc);
       const t = state.board[r][c];
 
-      if(skillId==='BASH'){
+      if(skillId==='TELE'){
+        if(t && t.color!==state.turn && !t.invis && Math.max(ar,ac)<=2)targets.push({r,c});
+      } else if(skillId==='BASH'){
         if(t && t.color!==state.turn && !t.invis && Math.max(ar,ac)===1)targets.push({r,c});
       } else if(skillId==='SHOOT'){
         if(t && t.color!==state.turn && !t.invis && (!ar || !ac || ar===ac) &&
@@ -2619,7 +2696,7 @@ function emerge(r,c,late=false,dest=null){
   if(penalty)applyDamage(r,c,247,'Infest');
 }
 function paySkill(h,id){
-  const sp=HERO_SKILLS[h.heroKey].find(s=>s.id===id);
+  const sp=skillsFor(h).find(s=>s.id===id);
   h.mana-=sp.mana;
   if(sp.cd && id!=='AIM') h.cds[id]=sp.cd;
   // The shared log is also sent on reconnect and during break offers.
@@ -2639,7 +2716,7 @@ function applyDamage(r, c, dmg, srcName, source, reflected=false) {
     state.log+=' Манекен получил '+dmg+' урона.';
     return;
   }
-  if(t.heroKey==='AM'){
+  if(t.heroKey==='AM'||t.heroKey==='RUB'){
     if(t.ward && !reflected){
       delete t.ward;
       // Ordinary hits return to the attacking piece, spells to their caster.
@@ -2686,7 +2763,13 @@ function executeInstantSkill(skillId) {
   if (!hObj || hObj.p.stunned > 0 || !validateAction({ type: "INSTANT", skill: skillId })) return;
   const { p: h, r: hr, c: hc } = hObj;
 
-  if(skillId==='COUNTER' || skillId==='RECOVER'){
+  if(skillId==='STEAL'){
+    paySkill(h,skillId);
+    delete h.shot;
+    h.stolen=state.lastCast[h.color==='w'?'b':'w'];
+    state.log='Spell Steal · '+copyableSkills.get(h.stolen).name;
+    triggerBoardAnimation({type:'skill',skill:'TELE',cells:[{r:hr,c:hc}]},false);
+  } else if(skillId==='COUNTER' || skillId==='RECOVER'){
     const cost=HERO_SKILLS.AM.find(sp=>sp.id===skillId).mana;
     h.mana-=cost;
     h.cds.COUNTER=4;h.cds.RECOVER=4;
@@ -2780,15 +2863,26 @@ function executeIceWall(direction) {
   endTurn();
 }
 
-function executeTargetSkill(skillId, r, c) {
+function executeTargetSkill(skillId, r, c, dropR, dropC) {
   const hObj = getHero(state.turn);
-  if (!hObj || !validateAction({ type: "CAST", skill: skillId, r, c })) return;
+  if (!hObj || !validateAction({ type: "CAST", skill: skillId, r, c, dropR, dropC })) return;
   const { p: h, r: hr, c: hc } = hObj;
   h.invis = 0;
   // Для Sun Strike клетку показываем только при срабатывании в endTurn.
   triggerBoardAnimation(skillId === "SS" ? null : { type: "skill", skill: skillId, cells: [{ r, c }] }, false);
 
-  if(skillId==='CHARGE'||skillId==='BASH'){
+  if(skillId==='TELE'){
+    paySkill(h,skillId);
+    const victim=state.board[r][c],cells=[];
+    state.board[r][c]=null;
+    state.board[dropR][dropC]=victim;
+    for(let i=dropR-1;i<=dropR+1;i++)for(let j=dropC-1;j<=dropC+1;j++){
+      const p=state.board[i]?.[j];
+      if(p){stun(p);cells.push({r:i,c:j});}
+    }
+    triggerBoardAnimation({type:'skill',skill:skillId,from:{r,c},to:{r:dropR,c:dropC},cells},false);
+    applyDamage(dropR,dropC,150,'Telekinesis');
+  } else if(skillId==='CHARGE'||skillId==='BASH'){
     paySkill(h,skillId);
     breakerImpact(skillId,hr,hc,r,c);
   } else if(skillId==='EXIT'){
@@ -2797,7 +2891,7 @@ function executeTargetSkill(skillId, r, c) {
     const damage=h.shot;
     h.cds.AIM=HERO_SKILLS.HW.find(sp=>sp.id==='AIM').cd;
     delete h.shot;
-    state.log='Hoodwink стреляет!';
+    state.log='Выстрел Sharpshooter!';
     applyDamage(r,c,damage,'Sharpshooter');
   } else if(skillId==='MANA_BREAK'){
     paySkill(h,skillId);
@@ -2844,13 +2938,13 @@ function executeTargetSkill(skillId, r, c) {
     h.mana -= 110;
     h.cds.SS = 3;
     state.sunstrikes.push({ r, c, color: state.turn, turns: 2 });
-    state.log = "☀️ Invoker зарядил скрытый Sun Strike!";
+    state.log = "☀️ Подготовлен скрытый Sun Strike!";
   } else if (skillId === "METEOR") {
     h.mana -= 140;
     h.cds.METEOR = 3;
     const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
     const meteorPath = [];
-    state.log = "☄️ Invoker призвал Chaos Meteor!";
+    state.log = "☄️ Chaos Meteor!";
     for (let step = 1; step <= 3; step++) {
       const nr = hr + dr * step, nc = hc + dc * step;
       if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) meteorPath.push({ r: nr, c: nc });
@@ -2865,7 +2959,7 @@ function executeTargetSkill(skillId, r, c) {
     h.cds.TORNADO = INVOKER_RECIPES.QWW.cd;
     const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
     const tornadoPath = [];
-    state.log = "🌪 Invoker запустил Tornado!";
+    state.log = "🌪 Tornado!";
     for (let step = 1; step <= 4; step++) {
       const nr = hr + dr * step, nc = hc + dc * step;
       if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) tornadoPath.push({ r: nr, c: nc });
@@ -2984,10 +3078,11 @@ function hasTurnAction(){
   const h=hero.p;
   if(h.stunned)return false;
   if(h.heroKey==='INV')return true; // Orbs are always free.
-  const skills=HERO_SKILLS[h.heroKey] || (h.heroKey==='SF'
+  if(h.stolen==='ICEWALL' && ['up','down','left','right'].some(direction=>validateAction({type:'ICEWALL',direction})))return true;
+  const skills=skillsFor(h) || (h.heroKey==='SF'
     ? [{id:'RAZE',target:true},{id:'REQUIEM'}] : [{id:'BLAST',target:true}]);
   return skills.some(({id:skill,target})=>target
-    ? getCastTargets(skill).some(({r,c})=>validateAction({type:'CAST',skill,r,c}))
+    ? getCastTargets(skill).some(({r,c})=>validateAction({type:'CAST',skill,r,c,dropR:r,dropC:c}))
     : validateAction({type:'INSTANT',skill}));
 }
 
@@ -3003,7 +3098,7 @@ function endTurn(manual=false,skips=0) {
     const {p,r,c,host}=actor;
     // Healing is only available during the turn following a hit.
     delete p.lastHit;
-    if(p.heroKey==='AM')p.counterCharge=Math.min(COUNTER_CHARGE,(p.counterCharge||0)+1);
+    if(p.heroKey==='AM'||p.stolen==='COUNTER')p.counterCharge=Math.min(COUNTER_CHARGE,(p.counterCharge||0)+1);
     if(p.rage) p.rage--;
     if(p.scurry) p.scurry--;
     if(host && --host.infest===0) emerge(r,c,true);
