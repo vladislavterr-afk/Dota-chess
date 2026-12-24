@@ -181,6 +181,7 @@ const telegramLaunch = (() => {
   .cell.effect-CS::before { background: radial-gradient(circle, rgba(145,225,255,.95), rgba(80,180,255,.16) 68%, transparent 74%); }
   .cell.effect-BLAST::before, .cell.effect-REQUIEM::before { background: radial-gradient(circle, rgba(210,110,255,.9), rgba(120,50,220,.16) 68%, transparent 74%); }
   .cell.effect-ATTACK::before { background: radial-gradient(circle, rgba(255,100,70,.88), rgba(220,45,35,.14) 68%, transparent 74%); }
+  .cell.effect-CHARGE::before, .cell.effect-BASH::before { background: radial-gradient(circle, #fff, #18cbf3c9 35%, transparent 75%); }
   .cell.effect-HOOK::before, .cell.effect-DISMEMBER::before { background: radial-gradient(circle, #ffdb9a, #ef382bbd 48%, transparent 75%); }
   .cell.effect-GW::before, .cell.effect-ORB::before, .cell.effect-INVOKE::before { background: radial-gradient(circle, rgba(100,220,170,.8), rgba(60,180,140,.12) 68%, transparent 74%); }
   @keyframes skillPulse {
@@ -428,7 +429,7 @@ body:has(#heroBook[open]){overflow:hidden}
 #heroBook h2{margin:0;font-size:17px}
 #heroBook button{cursor:pointer;background:none;color:#c6dbff;border:0;font-weight:600}
 #heroBook header button{padding:11px 4px;font-size:14px}
-#bookRoster{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;padding:3px 9px 10px;border-bottom:1px solid #354054}
+#bookRoster{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;padding:3px 9px 10px;border-bottom:1px solid #354054}
 #bookRoster button{padding:2px;border:2px solid transparent;border-radius:11px;min-width:0}
 #bookRoster button[aria-pressed=true]{border-color:var(--hero)}
 #bookRoster img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:7px}
@@ -566,6 +567,11 @@ body:has(#heroBook[open]){overflow:hidden}
         <img data-asset="pudge.png" alt="Pudge">
         <div class="name">Pudge</div>
         <div class="sub">900 HP | 240 ATK</div>
+      </div>
+      <div class="hero-card" id="card-SB" onclick="pickHero('SB')">
+        <img data-asset="spirit_breaker.png" alt="Spirit Breaker">
+        <div class="name">Spirit Breaker</div>
+        <div class="sub">950 HP | 250 ATK</div>
       </div>
       <div class="hero-card" id="card-AM" onclick="pickHero('AM')">
         <img data-asset="antimage.png" alt="Anti-Mage">
@@ -834,6 +840,7 @@ applyStaticAssets();
 const FILES = {
   HW: "hoodwink.png",
   AM: "antimage.png",
+  SB: "spirit_breaker.png",
   PUDGE: "pudge.png",
   LS: "life_stealer.png",
   INV: "invoker.webp",
@@ -855,6 +862,7 @@ const FILES = {
 
 const TURBO_HEROES = ['SF','WK','LS','PUDGE'];
 const HERO_BASE = {
+  SB: {name:"Spirit Breaker", hp:950, mana:250, regen:30, atk:250, file:FILES.SB},
   HW: {name:"Hoodwink", hp:750, mana:325, regen:30, atk:180, file:FILES.HW},
   AM: {name:"Anti-Mage", hp:750, mana:220, regen:25, atk:210, file:FILES.AM},
   PUDGE: {name:"Pudge", hp:900, mana:250, regen:30, atk:240, file:FILES.PUDGE},
@@ -884,6 +892,10 @@ const SHOT_BASE = 180;
 const SHOT_GAIN = 50;
 const SHOT_MAX = 450;
 const HERO_SKILLS = {
+  SB: [
+    {id:'CHARGE',name:'Charge of Darkness',icon:'spirit_breaker_charge_of_darkness',mana:100,cd:4,target:true,info:'Выбери направление. Рывок до первой фигуры. Она и соседи, даже союзники, получают толчок и стан на 1 ход.'},
+    {id:'BASH',name:'Greater Bash',icon:'spirit_breaker_greater_bash',mana:75,cd:2,target:true,info:'Отталкивает соседнего врага на 1 клетку и оглушает на 1 ход.'}
+  ],
   HW: [
     {id:'SCURRY', name:'Scurry', icon:'hoodwink_scurry', mana:115, cd:4, info:'Шаг до 2 клеток на 2 хода. Без регена маны 3 хода. Ход сохраняется.'},
     {id:'AIM', name:'Sharpshooter', icon:'hoodwink_sharpshooter', mana:125, cd:2, info:'Заряд без траты хода. 180 урона, +50 за ход. КД после выстрела.'},
@@ -1301,6 +1313,14 @@ function copyRoomCode() {
 let labPlacement=null;
 // Lobby guide. Read stats and spell recipes from the combat definitions.
 const HERO_GUIDE = {
+  SB: {
+    color:'#64defa',desc:'Разбивает строй противника и отбрасывает фигуры. Обе способности завершают ход и не наносят урона.',
+    tip:'У края доски, стены или занятой клетки толчок не сдвинет фигуру, но оглушение сработает.',
+    rows:[
+      ['Charge of Darkness','spirit_breaker_charge_of_darkness','100 MP · КД 4','Выбери направление по прямой или диагонали. Остановишься перед первой фигурой. Она отлетит вперёд на клетку, а её соседи — на клетку от неё. Все они, включая союзников, оглушаются на 1 ход. Сам Spirit Breaker не пострадает.'],
+      ['Greater Bash','spirit_breaker_greater_bash','75 MP · КД 2','Оттолкни соседнего врага на клетку от себя и оглуши на 1 ход. Можно бить по диагонали.']
+    ]
+  },
   "PUDGE": {
     "color": "#ffb980",
     "desc": "Притягивает врагов к себе. Особенно опасен, если соперник оставил героя без прикрытия.",
@@ -2008,7 +2028,7 @@ function renderControls(viewer) {
     for(const sp of HERO_SKILLS[h.heroKey]){
       if(sp.id==='SHOOT')continue;
       const cd=h.cds[sp.id]||0;
-      const noVictim=canAct && sp.id==='MANA_BREAK' && !getCastTargets(sp.id).length;
+      const noVictim=canAct && ['MANA_BREAK','CHARGE','BASH'].includes(sp.id) && !getCastTargets(sp.id).length;
       const blocked=!canAct || noVictim || h.disarmed>0 || !skillReady(h,sp);
       let hint=sp.info;
       if(sp.id==='COUNTER'){
@@ -2026,7 +2046,7 @@ function renderControls(viewer) {
         <img src="${assetUrl(sp.icon+'.png')}"><div class="skill-info">
         <span class="skill-title">${label}</span>
         <span class="skill-meta">${cd?'КД: '+cd+' х.':cost}</span>
-        <span class="skill-meta" style="white-space:normal">${noVictim ? "Рядом нет фигуры с "+attackPower(h)+" HP или меньше для добивания." : hint}</span></div></button>`;
+        <span class="skill-meta" style="white-space:normal">${noVictim && sp.id==='MANA_BREAK' ? "Рядом нет фигуры с "+attackPower(h)+" HP или меньше для добивания." : hint}</span></div></button>`;
     }
   } else if (h.heroKey === "WK") {
     const cd1 = h.cds.s1, cd2 = h.cds.s2;
@@ -2481,10 +2501,53 @@ function exitCells(hr,hc){
   cells.sort((a,b)=>a.rank-b.rank);
   return cells.filter(t=>t.rank<=2 || t.rank===cells[0].rank);
 }
+// Only offer rays that end in a collision. A wall or the board edge ends the ray.
+function chargePath(hr,hc,dr,dc){
+  const path=[];
+  for(let r=hr+dr,c=hc+dc;r>=0&&r<8&&c>=0&&c<8;r+=dr,c+=dc){
+    if(isWallAt(r,c))break;
+    path.push({r,c});
+    if(state.board[r][c])return path;
+  }
+  return [];
+}
+function breakerImpact(skill,hr,hc,r,c){
+  const board=state.board, hero=board[hr][hc], dr=Math.sign(r-hr), dc=Math.sign(c-hc);
+  const charge=skill==='CHARGE';
+  const cells=charge?chargePath(hr,hc,dr,dc):[{r,c}];
+  const hit=cells.at(-1), from={r:hr,c:hc};
+  const to=charge?{r:hit.r-dr,c:hit.c-dc}:from;
+  board[hr][hc]=null;
+  board[to.r][to.c]=hero;
+  // Decide all pushes against the same board, before moving any victim.
+  const pushes=[], radius=charge?1:0;
+  for(let y=-radius;y<=radius;y++)for(let x=-radius;x<=radius;x++){
+    const a=hit.r+y,b=hit.c+x,p=board[a]?.[b];
+    if(!p || p===hero)continue;
+    stun(p);
+    if(x||y)cells.push({r:a,c:b});
+    const i=a+(x||y?y:dr),j=b+(x||y?x:dc);
+    if(board[i]?.[j]===null && !isWallAt(i,j))pushes.push({a,b,i,j,p});
+  }
+  for(const {a,b,i,j,p} of pushes){
+    board[a][b]=null;
+    board[i][j]=p;
+    delete p.shot;
+    cells.push({r:i,c:j});
+  }
+  triggerBoardAnimation({type:'skill',skill,from,to,cells},false);
+}
+
 function getCastTargets(skillId) {
   const hObj = getHero(state.turn);
   if (!hObj) return [];
   const { r: hr, c: hc } = hObj;
+  if(skillId==='CHARGE'){
+    const rays=[];
+    for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++)
+      if(dr||dc)rays.push(...chargePath(hr,hc,dr,dc));
+    return rays;
+  }
   if(skillId==='EXIT')return hObj.host && needsExitCell(hObj.host)?exitCells(hr,hc):[];
   const targets = [];
 
@@ -2495,7 +2558,9 @@ function getCastTargets(skillId) {
       const ar = Math.abs(dr), ac = Math.abs(dc);
       const t = state.board[r][c];
 
-      if(skillId==='SHOOT'){
+      if(skillId==='BASH'){
+        if(t && t.color!==state.turn && !t.invis && Math.max(ar,ac)===1)targets.push({r,c});
+      } else if(skillId==='SHOOT'){
         if(t && t.color!==state.turn && !t.invis && (!ar || !ac || ar===ac) &&
            isClearSkillPath(hr,hc,r,c)) targets.push({r,c});
       } else if(skillId==='BLINK'){
@@ -2723,7 +2788,10 @@ function executeTargetSkill(skillId, r, c) {
   // Для Sun Strike клетку показываем только при срабатывании в endTurn.
   triggerBoardAnimation(skillId === "SS" ? null : { type: "skill", skill: skillId, cells: [{ r, c }] }, false);
 
-  if(skillId==='EXIT'){
+  if(skillId==='CHARGE'||skillId==='BASH'){
+    paySkill(h,skillId);
+    breakerImpact(skillId,hr,hc,r,c);
+  } else if(skillId==='EXIT'){
     emerge(hr,hc,false,{r,c});
   } else if(skillId==='SHOOT'){
     const damage=h.shot;

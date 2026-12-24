@@ -362,7 +362,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
    if(!r.game){
      if(m.type==='LEAVE')return cancel(r)
      if(!r.b)return error(ws,'Дождись соперника.')
-     const valid=k=>['SF','WK','INV','LS','PUDGE','AM','HW'].includes(k)
+     const valid=k=>['SF','WK','INV','LS','PUDGE','AM','HW','SB'].includes(k)
      if(r.format==='R'&&r.ban===null){
        if(side==='b'&&m.type==='BAN'&&(m.key===''||valid(m.key)))r.ban=m.key
      }else if(m.type==='PICK'&&valid(m.hero)&&m.hero!==r.ban&&(r.format!=='T'||engine.turboHeroes.includes(m.hero))){

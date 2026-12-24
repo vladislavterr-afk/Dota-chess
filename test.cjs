@@ -1058,3 +1058,79 @@ test('Blast reaches clear diagonals only up to three cells',()=>{
   assert.equal(g.state.time.b,600000)
  }
 })
+
+test('Charge stops before first contact on every ray and pushes once',()=>{
+ for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
+  if(!dr&&!dc)continue
+  const {board:b,cast,g}=duel('SB','WK')
+  const hero=b[7][4],target=b[0][4],pawn=b[1][0]
+  b.forEach(row=>row.fill(null))
+  b[3][3]=hero;b[3+2*dr][3+2*dc]=target;b[1][7]=pawn
+  cast('CHARGE',3+dr,3+dc)
+  assert.equal(b[3+dr][3+dc],hero)
+  assert.equal(b[3+3*dr][3+3*dc],target)
+  assert.equal(target.stunned,1)
+  assert.equal(hero.stunned,0)
+  assert.equal(hero.mana,150)
+  assert.equal(hero.cds.CHARGE,4)
+  assert.equal(g.state.turn,'b')
+ }
+})
+test('Charge hits friendly center and both teams in the ring, skipping the caster',()=>{
+ const {board:b,cast,move}=duel('SB','WK')
+ const ally=b[6][4],other=b[6][5],enemy=b[1][0]
+ b[6][3]=enemy;b[1][0]=null
+ cast('CHARGE',5,4,false)
+ cast('CHARGE',6,4)
+ assert.equal(b[5][4],ally)
+ assert.equal(b[6][6].stunned,0)
+ assert.equal(b[6][5],other)
+ assert.equal(other.stunned,2)
+ assert.equal(enemy.stunned,1)
+ assert.equal(b[7][4].stunned,0)
+ move(1,7,2,7)
+ assert.equal(ally.stunned,1)
+ move(5,4,4,4,false)
+ move(6,0,5,0)
+ assert.equal(enemy.stunned,0)
+})
+test('No charge through walls or on empty rays',()=>{
+ const {board:b,cast,g}=duel('SB','WK')
+ b[6][4]=null
+ g.state.iceWalls=[{cells:[{r:4,c:4}],turns:3}]
+ cast('CHARGE',6,4,false)
+ g.state.iceWalls=[]
+ b[1][4]=null;b[0][4]=null
+ cast('CHARGE',6,4,false)
+ assert.equal(b[7][4].mana,250)
+})
+test('Bash only targets a visible adjacent enemy and respects walls, occupancy and stun immunity',()=>{
+ for(const obstacle of ['wall','piece','guard','none']){
+  const {board:b,cast,g}=duel('SB','AM')
+  const am=b[0][4],hero=b[7][4]
+  cast('BASH',6,3,false)
+  cast('BASH',0,4,false)
+  b[6][3]=am;b[0][4]=null
+  am.invis=1
+  cast('BASH',6,3,false)
+  am.invis=0
+  if(obstacle==='wall')g.state.iceWalls=[{cells:[{r:5,c:2}],turns:3}]
+  if(obstacle==='piece')b[5][2]=b[1].splice(0,1,null)[0]
+  if(obstacle==='guard')am.stunGuard=true
+  const before=b[5][2]
+  cast('BASH',6,3)
+  const blocked=['wall','piece'].includes(obstacle)
+  assert.equal(b[5][2],blocked?before:am)
+  assert.equal(b[6][3],blocked?am:null)
+  assert.equal(am.stunned,obstacle==='guard'?0:1)
+  assert.equal(hero.mana,175)
+  assert.equal(hero.cds.BASH,2)
+ }
+})
+test('Bash at the edge stuns without removing a piece',()=>{
+ const {board:b,cast}=duel('SB','WK')
+ const enemy=b[1][0];b[1][0]=null;b[7][5]=enemy
+ cast('BASH',7,5)
+ assert.equal(b[7][5],enemy)
+ assert.equal(enemy.stunned,1)
+})
