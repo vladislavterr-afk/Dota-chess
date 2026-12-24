@@ -474,7 +474,7 @@ body:has(#heroBook[open]){overflow:hidden}
     <div id="description" class="note" aria-live="polite"></div>
     <div style="display:grid;gap:8px">
       <button class="btn btn-green hidden" id="queue" onclick="findGame()">Найти соперника · ±25 MMR</button>
-      <button class="btn btn-primary" onclick="createRoom()">Создать онлайн-комнату</button>
+      <button class="btn btn-primary" onclick="openRoomSettings()">Создать онлайн-комнату</button>
       <button class="btn" id="tryHero" onclick="startLab()">◎ Испытать героя</button>
       <button class="btn" id="heroBookBtn" onclick="openHeroBook()" aria-haspopup="dialog"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21"/></svg>Посмотреть персонажей</button>
       <button class="btn" id="bot" onclick="startBot()">Против бота</button>
@@ -543,12 +543,12 @@ body:has(#heroBook[open]){overflow:hidden}
     <div id="pick-turn-label" style="font-size:13px; font-weight:700; text-align:center; color:#58a6ff;">Выбери своего героя:</div>
     <div class="hero-grid">
       <div class="hero-card" id="card-INV" onclick="pickHero('INV')">
-        <img data-asset="invoker.gif" data-hero="INV" alt="Invoker">
+        <img data-asset="invoker.webp" data-hero="INV" alt="Invoker">
         <div class="name">Invoker</div>
         <div class="sub">900 HP | Q/W/E</div>
       </div>
       <div class="hero-card" id="card-SF" onclick="pickHero('SF')">
-        <img data-asset="sf_icon.gif" data-hero="SF" alt="SF">
+        <img data-asset="sf_icon.webp" data-hero="SF" alt="SF">
         <div class="name">Shadow Fiend</div>
         <div class="sub">1000 HP | 280 ATK</div>
       </div>
@@ -652,6 +652,16 @@ body:has(#heroBook[open]){overflow:hidden}
   </div>
 </div>
 
+<dialog id="roomSettings" aria-labelledby="roomHeading" style="background:#151b25;color:#fff;border:1px solid #485366;border-radius:16px;width:min(90vw,360px)">
+  <form onsubmit="event.preventDefault();createRoom()" style="display:grid;gap:12px">
+    <strong id="roomHeading"></strong>
+    <label for="roomTime" id="roomUnit"></label>
+    <input required type="number" step="1" inputmode="numeric" id="roomTime" style="width:100%;font-size:18px">
+    <small>Только для этой комнаты. Друг получит те же настройки при входе.</small>
+    <button class="btn btn-primary" type="submit">Создать комнату</button>
+    <button class="btn" type="button" onclick="el('roomSettings').close()">Отмена</button>
+  </form>
+</dialog>
 <dialog id="heroBook" aria-labelledby="bookTitle">
   <header><h2 id="bookTitle">Персонажи</h2><button autofocus onclick="el('heroBook').close()">Закрыть ×</button></header>
   <nav id="bookRoster" aria-label="Выбор персонажа"></nav>
@@ -680,9 +690,9 @@ let ASSET_PREFIX = "assets/";
   testImg.onerror = () => {
     const testRoot = new Image();
     testRoot.onload = () => { ASSET_PREFIX = ""; applyStaticAssets(); };
-    testRoot.src = "invoker.gif";
+    testRoot.src = "invoker.webp";
   };
-  testImg.src = "assets/invoker.gif";
+  testImg.src = "assets/invoker.webp";
 })();
 
 function assetUrl(filename) {
@@ -787,8 +797,8 @@ document.addEventListener?.('error', event => {
 
 const skinCatalog={
   skin_invoker_herobrine:{hero:'INV',name:'Invoker · Herobrine',file:'skin_invoker_herobrine.jpg'},
-  skin_sf_1:{hero:'SF',name:'Shadow Fiend',file:'skin_shadow_fiend_rare.gif'},
-  skin_sf_2:{hero:'SF',name:'Shadow Fiend',file:'skin_shadow_fiend_rare.gif'}
+  skin_sf_1:{hero:'SF',name:'Shadow Fiend',file:'skin_shadow_fiend_rare.webp'},
+  skin_sf_2:{hero:'SF',name:'Shadow Fiend',file:'skin_shadow_fiend_rare.webp'}
 };
 const rarityLabels={common:'Обычный',unique:'Уникальный'};
 const itemStyles={
@@ -826,8 +836,8 @@ const FILES = {
   AM: "antimage.png",
   PUDGE: "pudge.png",
   LS: "life_stealer.png",
-  INV: "invoker.gif",
-  SF: "sf_icon.gif",
+  INV: "invoker.webp",
+  SF: "sf_icon.webp",
   WK: "skeleton_king (1).png",
   Q: "invoker_quas.png",
   W: "invoker_wex.png",
@@ -1065,7 +1075,23 @@ function showStats(m){
  if(m.page)button(nav,'← Новее',()=>fetchStats(m.page-1))
  if(m.more)button(nav,'Старее →',()=>fetchStats(m.page+1))
 }
-function createRoom(){sendNetMsg({type:'CREATE',format})}
+function roomTimeLabel(m){
+ return m.format==='R'?m.seconds/60+' мин каждому':m.seconds+' с на ход';
+}
+function openRoomSettings(){
+ const rankedMode=format==='R',input=el('roomTime');
+ el('roomHeading').textContent='Комната · '+formats[format].name;
+ el('roomUnit').textContent=rankedMode?'Минут каждому (1–60)':'Секунд на ход (5–300)';
+ input.min=rankedMode?1:5;
+ input.max=rankedMode?60:300;
+ input.value=rankedMode?RANKED_MINUTES:format==='T'?15:30;
+ el('roomSettings').showModal();
+}
+function createRoom(){
+ const seconds=el('roomTime').valueAsNumber*(format==='R'?60:1);
+ el('roomSettings').close();
+ sendNetMsg({type:'CREATE',format,seconds});
+}
 function joinRoom(){sendNetMsg({type:'JOIN',code:el('join-code-input').value.trim().toUpperCase()})}
 function leaveRoom(){if(mode==='online')sendNetMsg({type:'LEAVE'});else returnToLobby()}
 function findGame(){sendNetMsg({type:queued?'LEAVE':'QUEUE'})}
@@ -1225,7 +1251,7 @@ function connect(){
      return
    }
    if(mode!=='online')return
-   if(m.type==='INVITE'&&!queued&&!roomCode&&confirm(m.name+' приглашает в игру. Войти?'))sendNetMsg({type:'JOIN',code:m.code})
+   if(m.type==='INVITE'&&!queued&&!roomCode&&confirm(m.name+' приглашает в игру'+(m.seconds?' · '+formats[m.format].name+' · '+roomTimeLabel(m):'')+'. Войти?'))sendNetMsg({type:'JOIN',code:m.code})
    if(m.type==='ERROR')return statusLine(m.text)
    if(m.type==='CANCEL')return returnToLobby()
    if(m.type==='WAIT'){
@@ -1238,7 +1264,9 @@ function connect(){
    }
    if(m.type!=='ROOM')return
    el('heroBook').close();
+   el('roomSettings').close();
    queued=false;lockLobby(false);choose(m.format)
+   if(!m.rated && m.seconds)el('pickMode').textContent+=' · '+roomTimeLabel(m)
    if(!m.state && m.paired && (!paired || roomCode!==m.code))voices.cue('ready')
    paired=m.paired;mySide=m.side;roomCode=m.code;picks=m.picks;ban=m.ban;ranked=m.rated
    el('screen-lobby').classList.add('hidden')
@@ -1288,7 +1316,7 @@ const HERO_GUIDE = {
     "desc": "Выдерживает много ударов, оглушает врагов и может вернуться в бой после гибели.",
     "tip": "Держи 150 маны в запасе. Если потратить её на оглушение, воскрешение не сработает.",
     "rows": [
-      ["Wraithfire Blast", "skeleton_king_hellfire_blast", "100 MP · КД 3", "Бьёт на 1–3 клетки только по горизонтали или вертикали. Наносит 150 урона и оглушает на 1 ход. Между вами не должно быть преград."],
+      ["Wraithfire Blast", "skeleton_king_hellfire_blast", "100 MP · КД 3", "Бьёт на 1–3 клетки по прямой или диагонали. Наносит 150 урона и оглушает на 1 ход. Между вами не должно быть преград."],
       ["Reincarnation", "skeleton_king_reincarnation", "150 MP · КД 6", "Когда способность готова, смертельный удар автоматически тратит ману и возвращает героя с 400 HP. В начале матча способность заблокирована. Следи за счётчиком на кнопке."]
     ]
   },
@@ -1775,7 +1803,7 @@ function renderAll() {
             img.onerror = () => {
               if (p.heroKey === "INV" && !img.dataset.fallbackTried) {
                 img.dataset.fallbackTried = "1";
-                img.src = assetUrl("invoker.gif");
+                img.src = assetUrl("invoker.webp");
               }
             };
             img.className = `hero-token side-${p.color}` + (p.invis > 0 ? " invis" : "");
@@ -2492,7 +2520,7 @@ function getCastTargets(skillId) {
         const isDiag = (ar === ac && ar >= 1 && ar <= 2);
         if ((isLine || isDiag) && isClearSkillPath(hr, hc, r, c)) targets.push({ r, c });
       } else if (skillId === "BLAST") {
-        if (t && t.color !== state.turn && ((dr === 0 && ac >= 1 && ac <= 3) || (dc === 0 && ar >= 1 && ar <= 3)) && isClearSkillPath(hr, hc, r, c)) {
+        if (t && t.color !== state.turn && Math.max(ar, ac) <= 3 && (!ar || !ac || ar === ac) && isClearSkillPath(hr, hc, r, c)) {
           targets.push({ r, c });
         }
       }
@@ -3098,7 +3126,8 @@ function record(){
  el('result').classList.remove('hidden');
  el('quit').classList.add('hidden');
 }
-const budget=()=>format==='T'?15000:format==='A'?30000:RANKED_MINUTES*60_000;
+const roomSeconds=0; // Local games use the mode default. Online clocks are authoritative on the server.
+const budget=()=>roomSeconds?roomSeconds*1000:format==='T'?15000:format==='A'?30000:RANKED_MINUTES*60_000;
 function left(side){
  return Math.max(0,state.time[side]-(state.turn===side&&!state.winner&&!state.paused?performance.now()-tickStart:0));
 }
@@ -3211,8 +3240,8 @@ const pinFiles={
  pin_viblyadok:'assets/pin_viblyadok.jpg',
 
  pin_pososisticker:'assets/pin_pososisticker.webm',pin_stickeranime:'assets/pin_stickeranime.webm',
- pin_no_no_no:'assets/pin_no-no-no.gif',pin_laugh:'assets/pin_laugh.gif',pin_blushing:'assets/pin_blushing.gif',
- pin_yui:'assets/pin_yui.gif',pin_no_no_no_cry:'assets/pin_no-no-no_cry.gif'
+ pin_no_no_no:'assets/pin_no-no-no.webp',pin_laugh:'assets/pin_laugh.webp',pin_blushing:'assets/pin_blushing.webp',
+ pin_yui:'assets/pin_yui.webp',pin_no_no_no_cry:'assets/pin_no-no-no_cry.webp'
 };
 const pinLabels={
  pin_742ypod:'Патрик с водой',
@@ -3236,8 +3265,8 @@ const reactionPinById=Object.fromEntries(reactionPins.map(([id,item])=>[id,item]
 function createPinMedia(item,className='',cssText=''){
  const src=pinFiles[item],isImage=!src.endsWith('.webm');
  const media=document.createElement(isImage?'img':'video');media.src=src;
- if(isImage)media.alt=pinLabels[item]||'Пин';
- else{media.poster=src;media.autoplay=true;media.loop=true;media.muted=true;media.playsInline=true}
+ if(isImage){media.decoding='async';media.alt=pinLabels[item]||'Пин'}
+ else{media.autoplay=true;media.loop=true;media.muted=true;media.playsInline=true}
  media.className=className;media.style.cssText=cssText;
  return media;
 }
@@ -3291,9 +3320,11 @@ function inventoryItem(item){
  }
  return entry;
 }
+el('inventory').addEventListener('toggle',renderInventory);
 function renderInventory(){
  const box=el('inventoryItems');
  box.replaceChildren();
+ if(!el('inventory').open)return;
  const skins=inventory.filter(item=>Object.hasOwn(skinCatalog,item));
  const pins=inventory.filter(item=>Object.hasOwn(pinFiles,item));
  if(skins.length){
@@ -3315,13 +3346,14 @@ const nextFace={w:0,b:0};
 function toggleFaces(open=el('faceList').classList.contains('hidden')){
  el('faceList').classList.toggle('hidden',!open);
  el('faces').setAttribute('aria-expanded',String(open));
+ renderReactionPins();
 }
 function bubble(text){
  clearTimeout(bubbleTimer);
  if(typeof text==='object'&&text?.item&&pinFiles[text.item]){
    const media=createPinMedia(text.item,'','width:84px;height:84px;object-fit:contain;display:block');
    const box=el('bubble');box.replaceChildren(media);box.classList.remove('hidden');
-   bubbleTimer=setTimeout(()=>box.classList.add('hidden'),2400);return;
+   bubbleTimer=setTimeout(()=>{box.classList.add('hidden');box.replaceChildren()},2400);return;
  }
  el('bubble').textContent=text;
  el('bubble').classList.remove('hidden');
@@ -3351,6 +3383,7 @@ reactions.forEach(([icon,label],id)=>{
 function renderReactionPins(){
  const list=el('faceList');
  list.querySelectorAll('[data-pin]').forEach(button=>button.remove());
+ if(list.classList.contains('hidden'))return;
  for(const [id,item] of reactionPins){
   if(!inventory.includes(item))continue;
   const button=document.createElement('button');button.type='button';button.className='pin-option';button.dataset.pin=item;

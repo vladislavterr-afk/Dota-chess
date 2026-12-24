@@ -111,7 +111,11 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
      res.setHeader('Content-Type','audio/mpeg')
      res.setHeader('Cache-Control','public, max-age=3600')
    }
-   else if(!/^\/(assets\/)?[\w ()-]+\.(png|gif|webm|jpg)$/.test(path)){res.writeHead(404);return res.end()}
+   else if(!/^\/(assets\/)?[\w ()-]+\.(png|gif|webp|webm|jpg)$/.test(path)){res.writeHead(404);return res.end()}
+   if(path.endsWith('.webp')){
+     res.setHeader('Content-Type','image/webp')
+     res.setHeader('Cache-Control','public, max-age=86400')
+   }
    fs.readFile('.'+path,(err,data)=>{
      if(err){res.writeHead(404);return res.end()}
      if(!res.hasHeader('Content-Type'))res.setHeader('Content-Type',path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.gif')?'image/gif':path.endsWith('.webm')?'video/webm':path.endsWith('.jpg')?'image/jpeg':'image/png')
@@ -206,15 +210,18 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        visible={...view,state:{...view.state,board,revision,hidden},animation:hidden?null:view.animation}
      }
      // Keep cues out of the shared snapshot, including private casts and invisible moves.
-     send(ws,{type:'ROOM',code:r.code,side,paired:!!r.b,format:r.format,rated:r.rated,ban:r.ban,picks,...visible,
+     send(ws,{type:'ROOM',code:r.code,side,seconds:r.seconds,paired:!!r.b,format:r.format,rated:r.rated,ban:r.ban,picks,...visible,
        voice:voicePaths.size ? cues?.[side] : undefined})
    }
    if(r.game?.state.winner&&!r.saving)r.saving=save(r)
  }
- function create(w,format,b=null){
+ function create(w,format,b=null,seconds=null){
+   if(seconds!==null && (!Number.isInteger(seconds) || (format==='R'
+     ? seconds<60 || seconds>3600 || seconds%60!==0
+     : seconds<5 || seconds>300)))return error(online.get(w),'Недопустимое время комнаты')
    let code
    do{code=randomBytes(4).toString('hex').toUpperCase()}while(rooms.has(code))
-   const r={moves:[],w,b,format,code,id:randomUUID(),rated:!!b,ban:null,picks:{},loadouts:{},skins:{},deadline:Date.now()+(b?90000:600000)}
+   const r={moves:[],w,b,seconds,format,code,id:randomUUID(),rated:!!b,ban:null,picks:{},loadouts:{},skins:{},deadline:Date.now()+(b?90000:600000)}
    rooms.set(code,r);active.set(w,r)
    if(b)active.set(b,r)
    sync(r)
@@ -326,7 +333,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
      }else if(m.type==='INVITE'&&r&&!r.b){
        const {rows:[contact]}=await db.query('SELECT friend FROM contacts WHERE owner=$1 AND md5(owner || friend)=$2',[id,m.ref])
        if(!contact||!online.has(contact.friend)||active.has(contact.friend)||queue.has(contact.friend))return error(ws,'Друг занят или не в сети')
-       send(online.get(contact.friend),{type:'INVITE',name:ws.user.name,code:r.code})
+       send(online.get(contact.friend),{type:'INVITE',name:ws.user.name,code:r.code,format:r.format,seconds:r.seconds})
        return error(ws,'Приглашение отправлено')
      }
      return profile(ws)
@@ -334,7 +341,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
    if(!r){
      if(m.type==='LEAVE'){queue.delete(id);return send(ws,{type:'CANCEL'})}
      if(queue.has(id))return
-     if(m.type==='CREATE'&&['T','A','R'].includes(m.format))return create(id,m.format)
+     if(m.type==='CREATE'&&['T','A','R'].includes(m.format))return create(id,m.format,null,m.seconds)
      if(m.type==='JOIN'){
        const room=rooms.get(m.code)
        if(!room||room.b||room.w===id)return error(ws,'Комната занята или код неверный')
@@ -366,7 +373,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        r.picks[side]=m.hero
        if(side==='b')r.deadline=Date.now()+90000
        r.skins[side]=ws.equipped?.[m.hero]||null
-       if(r.picks.w&&r.picks.b)r.game=engine(r.format,r.picks,r.ban,r.loadouts)
+       if(r.picks.w&&r.picks.b)r.game=engine(r.format,r.picks,r.ban,r.loadouts,r.seconds)
      }
    }else{
      if(m.type==='FACE'){

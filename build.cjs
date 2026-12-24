@@ -25,7 +25,7 @@ const rules=[
 ].join('\n')
 fs.writeFileSync('engine.cjs',`"use strict";
 ${section('const FILES =','let mode =')}
-module.exports=function game(format,picks,ban,loadouts={}){
+module.exports=function game(format,picks,ban,loadouts={},roomSeconds=null){
  let state, tickStart, pauseUntil=0, selected, castSkill, actionLock, animation
  const mode='server'
  const noop=()=>{}, syncState=noop, renderAll=noop, showGameScreen=noop,

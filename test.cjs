@@ -39,6 +39,9 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    await new Promise(resolve=>app.close(resolve))
    await db.close()
  })
+ const asset=await fetch('http://127.0.0.1:'+app.address().port+'/assets/invoker.webp')
+ assert.equal(asset.headers.get('content-type'),'image/webp')
+ assert.equal(Buffer.from(await asset.arrayBuffer()).toString('ascii',8,12),'WEBP')
  async function client(id){
    const ws=new WebSocket('ws://127.0.0.1:'+app.address().port+'/ws',{origin})
    clients.push(ws)
@@ -46,9 +49,9 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    ws.on('message',raw=>inbox.push(JSON.parse(raw)))
    const send=m=>ws.send(JSON.stringify(m))
    ws.on('open',()=>send(login(id)))
-   const read=async type=>{
+   const read=async (type,code)=>{
      for(let n=0;n<300;n++){
-       const i=inbox.findIndex(m=>m.type===type)
+       const i=inbox.findIndex(m=>m.type===type && (!code || m.code===code))
        if(i!==-1)return inbox.splice(i,1)[0]
        await new Promise(resolve=>setTimeout(resolve,10))
      }
@@ -59,8 +62,8 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    return {send,read}
  }
  const a=await client(1),b=await client(2)
- a.send({type:'QUEUE'});await a.read('WAIT')
- b.send({type:'QUEUE'})
+ a.send({type:'QUEUE',seconds:60});await a.read('WAIT')
+ b.send({type:'QUEUE',seconds:60})
  const [w,k]=(await a.read('ROOM')).side==='w'?[a,b]:[b,a]
  await b.read('ROOM')
  k.send({type:'BAN',key:'INV'})
@@ -76,6 +79,7 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  w.send({type:'PICK',hero:'LS'})
  const match=(await w.read('ROOM')).state
  assert.equal(match.turn,'w')
+ assert.equal(match.time.b,1200000)
  assert.equal(match.board[7][4].heroKey,'LS')
  assert.equal(match.board[0][4].heroKey,'PUDGE')
  w.send({type:'ACTION',revision:0,payload:{type:'CAST',skill:'INFEST',r:6,c:4}})
@@ -108,7 +112,20 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  assert.equal((await k.read('PROFILE')).player.mmr,975)
  assert.equal(player.top.length,2)
  w.send({type:"ADD",ref:player.history[0].id})
- assert.equal((await w.read("PROFILE")).friends.length,1)
+ const friends=(await w.read("PROFILE")).friends
+ assert.equal(friends.length,1)
+ w.send({type:'CREATE',format:'T',seconds:25})
+ const privateRoom=await w.read('ROOM')
+ await new Promise(resolve=>setTimeout(resolve,1050)) // contact rate limit after ADD
+ w.send({type:'INVITE',ref:friends[0].ref})
+ const invite=await k.read('INVITE')
+ assert.equal(invite.code,privateRoom.code)
+ assert.equal(invite.seconds,25)
+ k.send({type:'JOIN',code:invite.code})
+ const joined=await k.read('ROOM',invite.code)
+ assert.equal(joined.seconds,25)
+ assert.equal(joined.rated,false)
+ assert.equal(joined.format,'T')
 
  // A private cast must not give the opponent an extra frame or a revision gap.
  const mage=await client(3),enemy=await client(4)
@@ -135,10 +152,12 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
      assert.match((await denied.read('ERROR')).text,/Нет доступа/)
    }
  }
- mage.send({type:'CREATE',format:'A'})
+ mage.send({type:'CREATE',format:'A',seconds:301})
+ assert.match((await mage.read('ERROR')).text,/время/)
+ mage.send({type:'CREATE',format:'A',seconds:45})
  const room=await mage.read('ROOM')
- enemy.send({type:'JOIN',code:room.code})
- await mage.read('ROOM');await enemy.read('ROOM')
+ enemy.send({type:'JOIN',code:room.code,seconds:10})
+ await mage.read('ROOM');assert.equal((await enemy.read('ROOM')).seconds,45)
  enemy.send({type:'PICK',hero:'HW'})
  await mage.read('ROOM');await enemy.read('ROOM')
  mage.send({type:'PICK',hero:'INV',spells:['SS','METEOR','GW','CS','TORNADO']})
@@ -147,6 +166,7 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  await mage.read('ROOM');await enemy.read('ROOM')
  mage.send({type:'ACTION',revision:0,payload:{type:'INSTANT',skill:'COUNTER'}})
  const own=(await mage.read('ROOM')).state
+ assert.equal(own.time.b,45000)
  assert.equal(own.board[7][4].ward,80)
  assert.equal(own.board[7][4].mana,140)
  const check={type:'PING',code:room.code,side:'b',revision:0,turn:'w',paused:false}
@@ -1024,4 +1044,17 @@ test('Recovery consumes the same charge but does not grant stun protection',()=>
  assert.equal(hero.stunGuard,undefined)
  assert.equal(hero.counterCharge,0)
  instant('COUNTER',false)
+})
+
+test('Blast reaches clear diagonals only up to three cells',()=>{
+ for(const [r,c,blocked,hit] of [[1,1,false,true],[6,2,false,true],[3,5,false,true],[7,7,false,true],[2,2,true,false],[0,0,false,false],[2,3,false,false]]){
+  const g=engine('R',{w:'WK',b:'LS'},'',{},600)
+  const b=g.state.board,king=b[7][4],ls=b[0][4],pawn=b[1][0]
+  b.forEach(row=>row.fill(null))
+  b[4][4]=king;b[r][c]=ls;b[0][7]=pawn
+  if(blocked)b[3][3]=pawn
+  g.play('w',{type:'ACTION',revision:0,payload:{type:'CAST',skill:'BLAST',r,c}})
+  assert.equal(ls.hp,hit?590:740)
+  assert.equal(g.state.time.b,600000)
+ }
 })
