@@ -136,6 +136,8 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    const viewer=a
    viewer.send({type:'STATS',mode:'rated'})
    const report=await viewer.read('STATS')
+   assert.equal(report.version,'2.4')
+   assert.equal(report.labels['2.4'],'2.4 · Rubick и Spirit Breaker')
    assert.deepEqual(report.summary,[{white:'LS',black:'PUDGE',wins:1,total:1}])
    assert.equal(report.list.length,1)
    assert.equal(report.list[0].won,true)
@@ -144,6 +146,19 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    const {journal}=await viewer.read('STATS')
    assert.deepEqual(journal.moves,[['w','INFEST',6,4],['w','MOVE',6,4,4,4]])
    assert.equal(journal.reason,'quit')
+   for(const key of ['AM-2','70e3c2f','WK-1']){
+     await db.query("INSERT INTO games(id,w,b,winner,mode,rated,balance,white_hero,black_hero) SELECT gen_random_uuid(),w,b,winner,mode,rated,$1,'WK','AM' FROM games WHERE id=$2",[key,report.list[0].id])
+   }
+   for(const [version,label] of [['70e3c2f','2.1 · Lifestealer и Anti-Mage'],['AM-2','2.2 · Anti-Mage'],['WK-1','2.3 · Wraith King'],['2.4','2.4 · Rubick и Spirit Breaker']]){
+     viewer.send({type:'STATS',mode:'rated',version})
+     const result=await viewer.read('STATS')
+     assert.deepEqual(result.versions,['2.4','WK-1','AM-2','70e3c2f'])
+     assert.equal(result.labels[version],label)
+     assert.equal(result.version,version)
+     assert.ok(result.description)
+     assert.equal(result.list.length,1)
+     assert.equal(result.summary[0].white,version==='2.4'?'LS':'WK')
+   }
  }
  a.send({type:'STATS',mode:'friends'})
  assert.deepEqual((await a.read('STATS')).summary,[])

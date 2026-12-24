@@ -454,6 +454,8 @@ body:has(#heroBook[open]){overflow:hidden}
 #matchStats{font-size:13px;line-height:1.5}
 #matchStats select{min-width:0;flex:1;background:#1b2331;border:1px solid #475671;color:#eee;padding:9px 2px;border-radius:7px}
 #matchStats .row{margin:8px 0}
+#matchStats #statsVersion{display:block;width:100%;padding:10px 8px;margin:8px 0 4px;font-size:14px;color:#ffd183}
+#statsPatchNote{color:#c3cfe0;font-size:13px;line-height:1.45}
 #matchStats table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #matchStats td,#matchStats th{border-bottom:1px solid #374050;text-align:right;padding:7px 2px}
 #matchStats :is(td,th):first-child{text-align:left}
@@ -497,12 +499,14 @@ body:has(#heroBook[open]){overflow:hidden}
     <details><summary id="account">Профиль на сервере</summary><div id="myTelegramId" style="user-select:text;padding:6px 0"></div><div id="recent" style="white-space:pre-line"></div></details>
     <details id="matchStats" class="hidden">
       <summary>Статистика матчей · закрытый раздел</summary>
+      <label for="statsVersion">Версия баланса</label>
+      <select id="statsVersion"><option value="">Текущая версия</option></select>
+      <div id="statsPatchNote"></div>
       <div class="row">
         <select aria-label="Фильтр партий" id="statsMode">
           <option value="">Все онлайн</option><option value="rated">С рейтингом</option><option value="friends">По коду</option>
           <option value="A">All Pick</option><option value="R">Ranked</option><option value="T">Turbo</option>
         </select>
-        <select aria-label="Баланс" id="statsVersion"><option value="">Баланс</option></select>
         <button class="btn" id="reloadStats" aria-label="Обновить">↻</button>
       </div>
       <p id="statsStatus" role="status"></p>
@@ -1004,7 +1008,7 @@ function statsAccess(enabled){
  el('matchStats').classList.toggle('hidden',!enabled)
  if(enabled)return
  el('matchStats').open=false
- for(const id of ['statsStatus','statsSummary','statsMatches','statsVersion'])el(id).replaceChildren()
+ for(const id of ['statsStatus','statsSummary','statsMatches','statsVersion','statsPatchNote'])el(id).replaceChildren()
  for(const id of ['statsMode','statsVersion'])el(id).disabled=false
  statsPending=false;statsTarget=null
 }
@@ -1053,8 +1057,9 @@ function showStats(m){
    if(statsTarget)statsTarget.textContent=statsJournal(m.journal)
    statsTarget=null;return
  }
- el('statsVersion').replaceChildren(...m.versions.map(v=>new Option('Баланс '+v,v)))
+ el('statsVersion').replaceChildren(...m.versions.map((v,i)=>new Option(m.labels?.[v]||'Версия №'+(i+1),v)))
  el('statsVersion').value=m.version
+ el('statsPatchNote').textContent=m.description||''
  const hero=k=>HERO_BASE[k]?.name||k
  const percent=(n,t)=>(100*n/t).toFixed(1)+'%'
  const box=el('statsSummary')

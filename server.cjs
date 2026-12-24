@@ -49,7 +49,14 @@ function identify(m,token){
  return {id:'tg'+user.id,name:String(user.first_name||'Игрок').slice(0,32),verified:true}
 }
 // Bump when the combat rules change. Old games have no reliable hero data.
-const BALANCE='WK-1'
+// Newest first. Keep historical database keys stable when changing display names.
+const patches=new Map([
+ ['2.4',['2.4 · Rubick и Spirit Breaker','Два новых героя. У Spirit Breaker 600 HP и 200 MP.']],
+ ['WK-1',['2.3 · Wraith King','Wraith King больше не лечится при взятии фигуры.']],
+ ['AM-2',['2.2 · Anti-Mage','Усиленный Counterspell защищает от оглушения. Два добивания Mana Break подряд восстанавливают здоровье.']],
+ ['70e3c2f',['2.1 · Lifestealer и Anti-Mage','Изменён выход из вражеской фигуры при Infest. У Mana Break убрана перезарядка.']]
+])
+const BALANCE=patches.keys().next().value
 function record(r,side,action){
  if(r.moves.length>=2048){r.truncated=true;return}
  let row
@@ -240,7 +247,12 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
      }
      const mode=['R','A','T','rated','friends'].includes(m.mode)?m.mode:null
      const page=Number.isSafeInteger(m.page)&&m.page>=0&&m.page<1000000?m.page:0
-     const versions=(await db.query('SELECT DISTINCT balance FROM games WHERE balance IS NOT NULL')).rows.map(x=>x.balance)
+     const available=new Set((await db.query('SELECT DISTINCT balance FROM games WHERE balance IS NOT NULL ORDER BY balance')).rows.map(x=>x.balance))
+     available.add(BALANCE)
+     const versions=[...patches.keys()].filter(key=>available.has(key))
+     const archive=[...available].filter(key=>!patches.has(key))
+     versions.push(...archive)
+     const labels=Object.fromEntries(versions.map(key=>[key,patches.get(key)?.[0] || 'Архив №'+(archive.indexOf(key)+1)]))
      const version=versions.includes(m.version)?m.version:BALANCE
      const where="FROM games WHERE balance=$1 AND ($2::text IS NULL OR mode=$2 OR ($2='rated' AND rated) OR ($2='friends' AND NOT rated))"
      const summary=page?undefined:(await db.query(`SELECT white_hero AS white,black_hero AS black,
@@ -248,7 +260,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        ${where} GROUP BY white_hero,black_hero`,[version,mode])).rows
      const list=(await db.query(`SELECT id,played,mode,rated,white_hero AS white,black_hero AS black,winner=w AS won
        ${where} ORDER BY played DESC,id LIMIT 16 OFFSET $3`,[version,mode,page*15])).rows
-     send(ws,{type:'STATS',versions:[...new Set([BALANCE,...versions])],version,summary,page,more:list.length>15,list:list.slice(0,15)})
+     send(ws,{type:'STATS',versions,labels,version,description:patches.get(version)?.[1]||'',summary,page,more:list.length>15,list:list.slice(0,15)})
    }catch{send(ws,{type:'STATS',failed:true})}
    finally{ws.reporting=false}
  }
