@@ -136,8 +136,8 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    const viewer=a
    viewer.send({type:'STATS',mode:'rated'})
    const report=await viewer.read('STATS')
-   assert.equal(report.version,'2.4')
-   assert.equal(report.labels['2.4'],'2.4 · Rubick и Spirit Breaker')
+   assert.equal(report.version,'2.5')
+   assert.equal(report.labels['2.5'],'2.5 · Рывок и телекинез')
    assert.deepEqual(report.summary,[{white:'LS',black:'PUDGE',wins:1,total:1}])
    assert.equal(report.list.length,1)
    assert.equal(report.list[0].won,true)
@@ -146,18 +146,18 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    const {journal}=await viewer.read('STATS')
    assert.deepEqual(journal.moves,[['w','INFEST',6,4],['w','MOVE',6,4,4,4]])
    assert.equal(journal.reason,'quit')
-   for(const key of ['AM-2','70e3c2f','WK-1']){
+   for(const key of ['AM-2','70e3c2f','WK-1','2.4']){
      await db.query("INSERT INTO games(id,w,b,winner,mode,rated,balance,white_hero,black_hero) SELECT gen_random_uuid(),w,b,winner,mode,rated,$1,'WK','AM' FROM games WHERE id=$2",[key,report.list[0].id])
    }
-   for(const [version,label] of [['70e3c2f','2.1 · Lifestealer и Anti-Mage'],['AM-2','2.2 · Anti-Mage'],['WK-1','2.3 · Wraith King'],['2.4','2.4 · Rubick и Spirit Breaker']]){
+   for(const [version,label] of [['70e3c2f','2.1 · Lifestealer и Anti-Mage'],['AM-2','2.2 · Anti-Mage'],['WK-1','2.3 · Wraith King'],['2.4','2.4 · Rubick и Spirit Breaker'],['2.5','2.5 · Рывок и телекинез']]){
      viewer.send({type:'STATS',mode:'rated',version})
      const result=await viewer.read('STATS')
-     assert.deepEqual(result.versions,['2.4','WK-1','AM-2','70e3c2f'])
+     assert.deepEqual(result.versions,['2.5','2.4','WK-1','AM-2','70e3c2f'])
      assert.equal(result.labels[version],label)
      assert.equal(result.version,version)
      assert.ok(result.description)
      assert.equal(result.list.length,1)
-     assert.equal(result.summary[0].white,version==='2.4'?'LS':'WK')
+     assert.equal(result.summary[0].white,version==='2.5'?'LS':'WK')
    }
  }
  a.send({type:'STATS',mode:'friends'})
@@ -1104,7 +1104,8 @@ test('Charge stops before first contact on every ray and pushes once',()=>{
   cast('CHARGE',3+dr,3+dc)
   assert.equal(b[3+dr][3+dc],hero)
   assert.equal(b[3+3*dr][3+3*dc],target)
-  assert.equal(target.stunned,1)
+  assert.equal(target.stunned,0)
+  assert.equal(target.hp,950)
   assert.equal(hero.stunned,0)
   assert.equal(hero.mana,75)
   assert.equal(hero.cds.CHARGE,4)
@@ -1120,13 +1121,13 @@ test('Charge hits friendly center and both teams in the ring, skipping the caste
  assert.equal(b[5][4],ally)
  assert.equal(b[6][6].stunned,0)
  assert.equal(b[6][5],other)
- assert.equal(other.stunned,2)
- assert.equal(enemy.stunned,1)
+ assert.equal(other.stunned,0)
+ assert.equal(b[6][3],null)
+ assert.equal(ally.hp,100)
  assert.equal(b[7][4].stunned,0)
  move(1,7,2,7)
- assert.equal(ally.stunned,1)
- move(5,4,4,4,false)
- move(6,0,5,0)
+ assert.equal(ally.stunned,0)
+ move(5,4,4,4)
  assert.equal(enemy.stunned,0)
 })
 test('No charge through walls or on empty rays',()=>{
@@ -1170,11 +1171,12 @@ test('Bash at the edge stuns without removing a piece',()=>{
  assert.equal(enemy.stunned,1)
 })
 
-test('Telekinesis validates both clicks, damages only target and stuns both teams',()=>{
+test('Telekinesis stuns only the victim, clears adjacent enemy pawns and spares allies',()=>{
  const {g,board:b}=duel('RUB','SB')
  const hero=b[7][4],sb=b[0][4],pawn=b[1][0],ally=b[6][6]
  assert.deepEqual([sb.hp,sb.mana,hero.hp,hero.mana],[600,200,650,350])
  b[5][4]=sb;b[0][4]=null;b[4][7]=pawn;b[1][0]=null
+ const rook=b[0][0];b[0][0]=null;b[4][5]=rook
  function lift(r,c,dropR,dropC){
    g.play('w',{type:'ACTION',revision:0,payload:{type:'CAST',skill:'TELE',r,c,dropR,dropC}})
  }
@@ -1187,7 +1189,9 @@ test('Telekinesis validates both clicks, damages only target and stuns both team
  lift(5,4,5,6)
  assert.equal(b[5][4],null)
  assert.equal(b[5][6],sb)
- assert.deepEqual([sb.hp,sb.stunned,pawn.hp,pawn.stunned,ally.hp,ally.stunned],[450,1,100,1,100,2])
+ assert.deepEqual([sb.hp,sb.stunned,pawn.hp,pawn.stunned,ally.hp,ally.stunned],[450,1,0,0,100,0])
+ assert.equal(b[4][7],null)
+ assert.deepEqual([rook.hp,rook.stunned],[200,0])
  assert.deepEqual([hero.mana,hero.cds.TELE,g.state.turn],[240,3,'b'])
 })
 test('Steal spends a turn, keeps the original, pays its full cost and replaces the slot',()=>{

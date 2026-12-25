@@ -905,11 +905,11 @@ const SHOT_GAIN = 50;
 const SHOT_MAX = 450;
 const HERO_SKILLS = {
   RUB: [
-    {id:'TELE', name:'Telekinesis', icon:'rubick_telekinesis', mana:110, cd:3, target:true, info:'Враг в радиусе 2 → бросок до 2 клеток. Цели 150 урона. Цель и все соседи оглушены на ход.'},
+    {id:'TELE', name:'Telekinesis', icon:'rubick_telekinesis', mana:110, cd:3, target:true, info:'Враг в радиусе 2 → бросок до 2 клеток. Цели 150 урона и стан на ход. Соседним врагам 100 урона без стана.'},
     {id:'STEAL', name:'Spell Steal', icon:'rubick_spell_steal', mana:50, cd:0, ultimate:true, info:'Копирует последнее умение врага, заменяя прежнюю копию. Тратит ход.'}
   ],
   SB: [
-    {id:'CHARGE',name:'Charge of Darkness',icon:'spirit_breaker_charge_of_darkness',mana:125,cd:4,target:true,info:'Выбери направление. Рывок до первой фигуры. Она и соседи, даже союзники, получают толчок и стан на 1 ход.'},
+    {id:'CHARGE',name:'Charge of Darkness',icon:'spirit_breaker_charge_of_darkness',mana:125,cd:4,target:true,info:'Рывок до первой фигуры. Отталкивает её и соседей. Враги в зоне удара получают 100 урона без оглушения.'},
     {id:'BASH',name:'Greater Bash',icon:'spirit_breaker_greater_bash',mana:75,cd:2,target:true,info:'Отталкивает соседнего врага на 1 клетку и оглушает на 1 ход.'}
   ],
   HW: [
@@ -1333,17 +1333,17 @@ let labPlacement=null;
 const HERO_GUIDE = {
   RUB: {
     color:'#a8ed72',desc:'Меняет расстановку фигур и копирует последнее активное умение соперника.',
-    tip:'Бросай врага в центр его строя. Оглушение заденет и твоих соседних бойцов, включая самого Рубика.',
+    tip:'Бросай врага в строй его пешек. Удар при приземлении уничтожит соседние вражеские пешки.',
     rows:[
-      ['Telekinesis','rubick_telekinesis','110 MP · КД 3','Выбери врага в радиусе 2 клеток, затем свободную клетку в радиусе 2 от него. Можно бросить на месте. Цель получает 150 урона. Она и все соседи оглушаются на 1 ход.'],
+      ['Telekinesis','rubick_telekinesis','110 MP · КД 3','Выбери врага в радиусе 2 клеток, затем свободную клетку в радиусе 2 от него. Можно бросить на месте. Цель получает 150 урона и оглушение на 1 ход. Враги на восьми соседних клетках получают 100 урона без оглушения.'],
       ['Spell Steal','rubick_spell_steal','50 MP','Тратит ход. Копия в третьем слоте остаётся до следующей кражи. За применение платишь обычную цену. Перезарядка у каждого игрока своя. Противник сохраняет способность. Пассивные умения и сферы не копируются.']
     ]
   },
   SB: {
-    color:'#64defa',desc:'Разбивает строй противника и отбрасывает фигуры. Обе способности завершают ход и не наносят урона.',
-    tip:'У края доски, стены или занятой клетки толчок не сдвинет фигуру, но оглушение сработает.',
+    color:'#64defa',desc:'Разбивает строй противника и отбрасывает фигуры. Обе способности завершают ход.',
+    tip:'Если отступать некуда, Charge всё равно наносит урон, а Greater Bash оглушает.',
     rows:[
-      ['Charge of Darkness','spirit_breaker_charge_of_darkness','125 MP · КД 4','Выбери направление по прямой или диагонали. Остановишься перед первой фигурой. Она отлетит вперёд на клетку, а её соседи — на клетку от неё. Все они, включая союзников, оглушаются на 1 ход. Сам Spirit Breaker не пострадает.'],
+      ['Charge of Darkness','spirit_breaker_charge_of_darkness','125 MP · КД 4','Рывок по прямой или диагонали до первой фигуры. Она отлетит вперёд на клетку, а соседи — на клетку от неё. Враги в зоне удара получают 100 урона без оглушения. Союзников только отталкивает.'],
       ['Greater Bash','spirit_breaker_greater_bash','75 MP · КД 2','Оттолкни соседнего врага на клетку от себя и оглуши на 1 ход. Можно бить по диагонали.']
     ]
   },
@@ -2600,16 +2600,21 @@ function breakerImpact(skill,hr,hc,r,c){
   board[hr][hc]=null;
   board[to.r][to.c]=hero;
   // Decide all pushes against the same board, before moving any victim.
-  const pushes=[], radius=charge?1:0;
+  const pushes=[], victims=[], radius=charge?1:0;
   for(let y=-radius;y<=radius;y++)for(let x=-radius;x<=radius;x++){
     const a=hit.r+y,b=hit.c+x,p=board[a]?.[b];
     if(!p || p===hero)continue;
-    stun(p);
+    if(!charge)stun(p);
+    else if(p.color!==hero.color)victims.push({a,b,p});
     if(x||y)cells.push({r:a,c:b});
     const i=a+(x||y?y:dr),j=b+(x||y?x:dc);
     if(board[i]?.[j]===null && !isWallAt(i,j))pushes.push({a,b,i,j,p});
   }
+  for(const {a,b,p} of victims){
+    if(board[a][b]===p)applyDamage(a,b,100,'Charge of Darkness');
+  }
   for(const {a,b,i,j,p} of pushes){
+    if(board[a][b]!==p)continue;
     board[a][b]=null;
     board[i][j]=p;
     delete p.shot;
@@ -2883,10 +2888,14 @@ function executeTargetSkill(skillId, r, c, dropR, dropC) {
     state.board[dropR][dropC]=victim;
     for(let i=dropR-1;i<=dropR+1;i++)for(let j=dropC-1;j<=dropC+1;j++){
       const p=state.board[i]?.[j];
-      if(p){stun(p);cells.push({r:i,c:j});}
+      if(p && p.color!==h.color)cells.push({r:i,c:j});
     }
     triggerBoardAnimation({type:'skill',skill:skillId,from:{r,c},to:{r:dropR,c:dropC},cells},false);
+    stun(victim);
     applyDamage(dropR,dropC,150,'Telekinesis');
+    for(const pos of cells){
+      if(pos.r!==dropR || pos.c!==dropC)applyDamage(pos.r,pos.c,100,'Telekinesis');
+    }
   } else if(skillId==='CHARGE'||skillId==='BASH'){
     paySkill(h,skillId);
     breakerImpact(skillId,hr,hc,r,c);
