@@ -137,7 +137,7 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    viewer.send({type:'STATS',mode:'rated'})
    const report=await viewer.read('STATS')
    assert.equal(report.version,'2.5')
-   assert.equal(report.labels['2.5'],'2.5 · Рывок и телекинез')
+   assert.equal(report.labels['2.5'],'2.5 · Wraith King, Spirit Breaker и Rubick')
    assert.deepEqual(report.summary,[{white:'LS',black:'PUDGE',wins:1,total:1}])
    assert.equal(report.list.length,1)
    assert.equal(report.list[0].won,true)
@@ -149,7 +149,7 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    for(const key of ['AM-2','70e3c2f','WK-1','2.4']){
      await db.query("INSERT INTO games(id,w,b,winner,mode,rated,balance,white_hero,black_hero) SELECT gen_random_uuid(),w,b,winner,mode,rated,$1,'WK','AM' FROM games WHERE id=$2",[key,report.list[0].id])
    }
-   for(const [version,label] of [['70e3c2f','2.1 · Lifestealer и Anti-Mage'],['AM-2','2.2 · Anti-Mage'],['WK-1','2.3 · Wraith King'],['2.4','2.4 · Rubick и Spirit Breaker'],['2.5','2.5 · Рывок и телекинез']]){
+   for(const [version,label] of [['70e3c2f','2.1 · Lifestealer и Anti-Mage'],['AM-2','2.2 · Anti-Mage'],['WK-1','2.3 · Wraith King'],['2.4','2.4 · Rubick и Spirit Breaker'],['2.5','2.5 · Wraith King, Spirit Breaker и Rubick']]){
      viewer.send({type:'STATS',mode:'rated',version})
      const result=await viewer.read('STATS')
      assert.deepEqual(result.versions,['2.5','2.4','WK-1','AM-2','70e3c2f'])
@@ -402,6 +402,24 @@ test('Rage respects blockers, disarm and expiration',()=>{
  move(1,1,2,1)
  move(7,4,5,3,false)
 })
+test('Wraith King can revive only three times even after full mana and cooldown reset',()=>{
+ const {g,board:b,move}=duel('LS','WK')
+ const wk=b[0][4]
+ assert.deepEqual([wk.hp,wk.maxHp],[800,800])
+ b[6][4]=wk;b[0][4]=null
+ wk.turnCount=3
+ for(const hp of [300,150,50]){
+   wk.hp=1;wk.mana=250;wk.cds.s2=0
+   move(7,4,6,4)
+   assert.equal(b[6][4],wk)
+   assert.deepEqual([wk.hp,wk.mana,wk.cds.s2],[hp,130,5])
+   move(1,wk.rebirths,2,wk.rebirths)
+ }
+ wk.mana=250;wk.cds.s2=0
+ move(7,4,6,4)
+ assert.equal(g.state.winner,'w')
+ assert.equal(wk.rebirths,3)
+})
 test('Wraith King captures a pawn without healing',()=>{
  const {g,board,move}=duel('WK','LS')
  const king=board[7][4]
@@ -437,12 +455,9 @@ test('Vampirism ignores allied captures and Reincarnation, then heals on a hero 
  king.turnCount=3;king.hp=100
  board[6][4]=king;board[0][4]=null
  move(7,4,6,4)
- assert.equal(king.hp,400)
+ assert.equal(king.hp,300)
  assert.equal(hero.hp,350)
  move(1,2,2,2)
- move(7,4,6,4)
- assert.equal(hero.hp,350)
- move(1,3,2,3)
  move(7,4,6,4)
  assert.equal(g.state.winner,'w')
  assert.equal(hero.hp,424)
@@ -1034,7 +1049,7 @@ test('Counterspell charges after six own turns, stays ready, and still has a fou
    move(6,7,5,7)
    cast('BLAST',7,4)
    assert.equal(hero.hp,750)
-   assert.equal(king.hp,900)
+   assert.equal(king.hp,650)
    assert.equal(hero.stunned,wait>=6?0:1)
    assert.equal(hero.stunGuard,undefined)
    assert.equal(hero.ward,undefined)
@@ -1104,15 +1119,30 @@ test('Charge stops before first contact on every ray and pushes once',()=>{
   cast('CHARGE',3+dr,3+dc)
   assert.equal(b[3+dr][3+dc],hero)
   assert.equal(b[3+3*dr][3+3*dc],target)
-  assert.equal(target.stunned,0)
-  assert.equal(target.hp,950)
+  assert.equal(target.stunned,1)
+  assert.equal(target.hp,650)
   assert.equal(hero.stunned,0)
   assert.equal(hero.mana,75)
   assert.equal(hero.cds.CHARGE,4)
   assert.equal(g.state.turn,'b')
  }
 })
-test('Charge hits friendly center and both teams in the ring, skipping the caster',()=>{
+test('Charge stuns the blocker but only damages the first enemy',()=>{
+ for(const color of ['b','w']){
+   const {board:b,cast}=duel('SB','WK')
+   const wk=b[0][4],blocker=b[1][0],side=b[1][1]
+   b[0][4]=b[1][0]=b[1][1]=b[6][4]=null
+   b[4][4]=wk;b[3][4]=blocker;b[4][3]=side
+   blocker.color=color
+   cast('CHARGE',4,4)
+   assert.equal(b[5][4].heroKey,'SB')
+   assert.equal(b[4][4],wk)
+   assert.equal(b[3][4],blocker)
+   assert.deepEqual([wk.hp,wk.stunned,blocker.hp,blocker.stunned],[650,1,100,color==='b'?1:2])
+   assert.deepEqual([side.hp,side.stunned],[100,0])
+ }
+})
+test('Charge into an ally does not affect surrounding pieces',()=>{
  const {board:b,cast,move}=duel('SB','WK')
  const ally=b[6][4],other=b[6][5],enemy=b[1][0]
  b[6][3]=enemy;b[1][0]=null
@@ -1122,7 +1152,7 @@ test('Charge hits friendly center and both teams in the ring, skipping the caste
  assert.equal(b[6][6].stunned,0)
  assert.equal(b[6][5],other)
  assert.equal(other.stunned,0)
- assert.equal(b[6][3],null)
+ assert.equal(b[6][3],enemy)
  assert.equal(ally.hp,100)
  assert.equal(b[7][4].stunned,0)
  move(1,7,2,7)
@@ -1141,7 +1171,7 @@ test('No charge through walls or on empty rays',()=>{
  assert.equal(b[7][4].mana,200)
 })
 test('Bash only targets a visible adjacent enemy and respects walls, occupancy and stun immunity',()=>{
- for(const obstacle of ['wall','piece','guard','none']){
+ for(const obstacle of ['wall','piece','guard','none','second']){
   const {board:b,cast,g}=duel('SB','AM')
   const am=b[0][4],hero=b[7][4]
   cast('BASH',6,3,false)
@@ -1153,10 +1183,13 @@ test('Bash only targets a visible adjacent enemy and respects walls, occupancy a
   if(obstacle==='wall')g.state.iceWalls=[{cells:[{r:5,c:2}],turns:3}]
   if(obstacle==='piece')b[5][2]=b[1].splice(0,1,null)[0]
   if(obstacle==='guard')am.stunGuard=true
+  if(obstacle==='second')b[4][1]=b[1].splice(0,1,null)[0]
   const before=b[5][2]
   cast('BASH',6,3)
   const blocked=['wall','piece'].includes(obstacle)
-  assert.equal(b[5][2],blocked?before:am)
+  assert.equal(am.hp,670)
+  assert.equal(b[5][2],blocked?before:obstacle==='second'?am:null)
+  if(!blocked && obstacle!=='second')assert.equal(b[4][1],am)
   assert.equal(b[6][3],blocked?am:null)
   assert.equal(am.stunned,obstacle==='guard'?0:1)
   assert.equal(hero.mana,125)
@@ -1171,28 +1204,33 @@ test('Bash at the edge stuns without removing a piece',()=>{
  assert.equal(enemy.stunned,1)
 })
 
-test('Telekinesis stuns only the victim, clears adjacent enemy pawns and spares allies',()=>{
- const {g,board:b}=duel('RUB','SB')
- const hero=b[7][4],sb=b[0][4],pawn=b[1][0],ally=b[6][6]
- assert.deepEqual([sb.hp,sb.mana,hero.hp,hero.mana],[600,200,650,350])
- b[5][4]=sb;b[0][4]=null;b[4][7]=pawn;b[1][0]=null
- const rook=b[0][0];b[0][0]=null;b[4][5]=rook
- function lift(r,c,dropR,dropC){
-   g.play('w',{type:'ACTION',revision:0,payload:{type:'CAST',skill:'TELE',r,c,dropR,dropC}})
+test('Telekinesis uses the Shadowraze pattern at both clicks and only stuns orthogonal neighbours',()=>{
+ for(const [a,c] of [[3,4],[5,4],[4,3],[4,5],[3,3],[2,2],[4,6],[2,3],[1,4]]){
+  const {g,board:b}=duel('RUB','SB')
+  const rub=b[7][4],sb=b[0][4],pawn=b[1][0],ally=b[6][0],diag=b[1][1]
+  b.forEach(row=>row.fill(null))
+  b[4][4]=rub;b[6][6]=sb;b[3][5]=diag;b[1][7]=pawn;b[5][3]=ally
+  const legal=a!==1 && !(a===2 && c===3)
+  function lift(r,c,dropR,dropC){
+    g.play('w',{type:'ACTION',revision:0,payload:{type:'CAST',skill:'TELE',r,c,dropR,dropC}})
+  }
+  lift(5,3,3,4);lift(6,6,5,3);lift(6,6,3,5);lift(6,6)
+  g.state.iceWalls=[{cells:[{r:5,c:5}],turns:3}]
+  lift(6,6,4,5)
+  g.state.iceWalls=[]
+  b[2][3]=pawn;b[1][7]=null
+  lift(2,3,4,5)
+  assert.equal(g.state.revision,0)
+  b[2][3]=null;b[1][7]=pawn
+  const side=b[4][c===3?5:3]={...pawn}
+  lift(6,6,a,c)
+  assert.equal(g.state.revision,Number(legal))
+  if(!legal)continue
+  assert.equal(b[a][c],sb)
+  assert.deepEqual([sb.hp,sb.stunned],[450,Number(Math.abs(a-4)+Math.abs(c-4)===1)])
+  assert.deepEqual([side.hp,side.stunned,diag.hp,diag.stunned,ally.hp,ally.stunned],[100,1,100,0,100,0])
+  assert.deepEqual([rub.mana,rub.cds.TELE,g.state.turn],[240,3,'b'])
  }
- lift(6,6,5,6);lift(4,7,5,6);lift(5,4,6,6);lift(5,4,5,7);lift(5,4)
- g.state.iceWalls=[{cells:[{r:5,c:6}],turns:3}]
- lift(5,4,5,6)
- assert.equal(g.state.revision,0)
- assert.equal(hero.mana,350)
- g.state.iceWalls=[]
- lift(5,4,5,6)
- assert.equal(b[5][4],null)
- assert.equal(b[5][6],sb)
- assert.deepEqual([sb.hp,sb.stunned,pawn.hp,pawn.stunned,ally.hp,ally.stunned],[450,1,0,0,100,0])
- assert.equal(b[4][7],null)
- assert.deepEqual([rook.hp,rook.stunned],[200,0])
- assert.deepEqual([hero.mana,hero.cds.TELE,g.state.turn],[240,3,'b'])
 })
 test('Steal spends a turn, keeps the original, pays its full cost and replaces the slot',()=>{
  const {g,board:b,instant,cast,move}=duel('RUB','PUDGE')

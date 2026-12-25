@@ -51,7 +51,7 @@ function identify(m,token){
 // Bump when the combat rules change. Old games have no reliable hero data.
 // Newest first. Keep historical database keys stable when changing display names.
 const patches=new Map([
- ['2.5',['2.5 · Рывок и телекинез','Charge of Darkness наносит 100 урона без оглушения. Telekinesis оглушает только цель и наносит соседним врагам 100 урона.']],
+ ['2.5',['2.5 · Wraith King, Spirit Breaker и Rubick','У Wraith King 800 HP и три воскрешения. Обновлены рывок и удар Spirit Breaker, а также область Telekinesis.']],
  ['2.4',['2.4 · Rubick и Spirit Breaker','Два новых героя. У Spirit Breaker 600 HP и 200 MP.']],
  ['WK-1',['2.3 · Wraith King','Wraith King больше не лечится при взятии фигуры.']],
  ['AM-2',['2.2 · Anti-Mage','Усиленный Counterspell защищает от оглушения. Два добивания Mana Break подряд восстанавливают здоровье.']],

@@ -561,7 +561,7 @@ body:has(#heroBook[open]){overflow:hidden}
       <div class="hero-card" id="card-WK" onclick="pickHero('WK')">
         <img data-asset="skeleton_king (1).png" alt="WK">
         <div class="name">Wraith King</div>
-        <div class="sub">1050 HP | Rebirth</div>
+        <div class="sub">800 HP | Rebirth ×3</div>
       </div>
       <div class="hero-card" id="card-LS" onclick="pickHero('LS')">
         <img data-asset="life_stealer.png" alt="Lifestealer">
@@ -574,7 +574,7 @@ body:has(#heroBook[open]){overflow:hidden}
         <div class="sub">900 HP | 240 ATK</div>
       </div>
       <div class="hero-card" id="card-RUB" onclick="pickHero('RUB')">
-        <img data-asset="rubick.gif" alt="Rubick">
+        <img data-asset="rubick.png" alt="Rubick">
         <div class="name">Rubick</div>
         <div class="sub">650 HP | 180 ATK</div>
       </div>
@@ -850,7 +850,7 @@ applyStaticAssets();
 const FILES = {
   HW: "hoodwink.png",
   AM: "antimage.png",
-  RUB: "rubick.gif",
+  RUB: "rubick.png",
   SB: "spirit_breaker.png",
   PUDGE: "pudge.png",
   LS: "life_stealer.png",
@@ -881,8 +881,9 @@ const HERO_BASE = {
   LS: {name:"Lifestealer", hp:740, mana:255, regen:25, atk:350, file:FILES.LS},
   INV: { name: "Invoker", hp: 900, mana: 350, regen: 40, atk: 180, file: FILES.INV },
   SF:  { name: "Shadow Fiend", hp: 1000, mana: 300, regen: 30, atk: 280, file: FILES.SF },
-  WK:  { name: "Wraith King", hp: 1050, mana: 250, regen: 30, atk: 205, file: FILES.WK }
+  WK:  { name: "Wraith King", hp: 800, mana: 250, regen: 30, atk: 205, file: FILES.WK }
 };
+const REBIRTH_HP=[300,150,50];
 
 const PIECE_STATS = {
   D: {hp:1, atk:0, w:'🎯', b:'🎯'},
@@ -905,12 +906,12 @@ const SHOT_GAIN = 50;
 const SHOT_MAX = 450;
 const HERO_SKILLS = {
   RUB: [
-    {id:'TELE', name:'Telekinesis', icon:'rubick_telekinesis', mana:110, cd:3, target:true, info:'Враг в радиусе 2 → бросок до 2 клеток. Цели 150 урона и стан на ход. Соседним врагам 100 урона без стана.'},
+    {id:'TELE', name:'Telekinesis', icon:'rubick_telekinesis', mana:110, cd:3, target:true, info:'Подъём и бросок на 1–2 клетки от Rubick по прямой или диагонали. Цели 150 урона. Стан только по прямой рядом с Rubick.'},
     {id:'STEAL', name:'Spell Steal', icon:'rubick_spell_steal', mana:50, cd:0, ultimate:true, info:'Копирует последнее умение врага, заменяя прежнюю копию. Тратит ход.'}
   ],
   SB: [
-    {id:'CHARGE',name:'Charge of Darkness',icon:'spirit_breaker_charge_of_darkness',mana:125,cd:4,target:true,info:'Рывок до первой фигуры. Отталкивает её и соседей. Враги в зоне удара получают 100 урона без оглушения.'},
-    {id:'BASH',name:'Greater Bash',icon:'spirit_breaker_greater_bash',mana:75,cd:2,target:true,info:'Отталкивает соседнего врага на 1 клетку и оглушает на 1 ход.'}
+    {id:'CHARGE',name:'Charge of Darkness',icon:'spirit_breaker_charge_of_darkness',mana:125,cd:4,target:true,info:'Рывок до первой фигуры. Врагу 150 урона и стан на ход. Толчок на клетку. Если мешает фигура, она тоже оглушается.'},
+    {id:'BASH',name:'Greater Bash',icon:'spirit_breaker_greater_bash',mana:75,cd:2,target:true,info:'80 урона соседнему врагу, толчок на 2 клетки и оглушение на 1 ход.'}
   ],
   HW: [
     {id:'SCURRY', name:'Scurry', icon:'hoodwink_scurry', mana:115, cd:4, info:'Шаг до 2 клеток на 2 хода. Без регена маны 3 хода. Ход сохраняется.'},
@@ -1333,18 +1334,18 @@ let labPlacement=null;
 const HERO_GUIDE = {
   RUB: {
     color:'#a8ed72',desc:'Меняет расстановку фигур и копирует последнее активное умение соперника.',
-    tip:'Бросай врага в строй его пешек. Удар при приземлении уничтожит соседние вражеские пешки.',
+    tip:'Для оглушения брось врага прямо перед собой, за спину или сбоку. По диагонали оглушения нет.',
     rows:[
-      ['Telekinesis','rubick_telekinesis','110 MP · КД 3','Выбери врага в радиусе 2 клеток, затем свободную клетку в радиусе 2 от него. Можно бросить на месте. Цель получает 150 урона и оглушение на 1 ход. Враги на восьми соседних клетках получают 100 урона без оглушения.'],
+      ['Telekinesis','rubick_telekinesis','110 MP · КД 3','Выбери врага и место приземления в зоне Shadowraze — на 1–2 клетки от Rubick по прямой или диагонали без преград. Цели 150 урона. На 1 ход оглушаются только враги на четырёх клетках по сторонам Rubick.'],
       ['Spell Steal','rubick_spell_steal','50 MP','Тратит ход. Копия в третьем слоте остаётся до следующей кражи. За применение платишь обычную цену. Перезарядка у каждого игрока своя. Противник сохраняет способность. Пассивные умения и сферы не копируются.']
     ]
   },
   SB: {
     color:'#64defa',desc:'Разбивает строй противника и отбрасывает фигуры. Обе способности завершают ход.',
-    tip:'Если отступать некуда, Charge всё равно наносит урон, а Greater Bash оглушает.',
+    tip:'Целься в двух врагов, стоящих в ряд. Если второй блокирует отталкивание, Charge оглушит обоих.',
     rows:[
-      ['Charge of Darkness','spirit_breaker_charge_of_darkness','125 MP · КД 4','Рывок по прямой или диагонали до первой фигуры. Она отлетит вперёд на клетку, а соседи — на клетку от неё. Враги в зоне удара получают 100 урона без оглушения. Союзников только отталкивает.'],
-      ['Greater Bash','spirit_breaker_greater_bash','75 MP · КД 2','Оттолкни соседнего врага на клетку от себя и оглуши на 1 ход. Можно бить по диагонали.']
+      ['Charge of Darkness','spirit_breaker_charge_of_darkness','125 MP · КД 4','Рывок до первой фигуры по прямой или диагонали. Враг получает 150 урона и оглушение на ход. Толчок на 1 клетку. Если за врагом стоит фигура, обе остаются на месте и оглушаются. При столкновении с союзником только отталкиваешь его.'],
+      ['Greater Bash','spirit_breaker_greater_bash','75 MP · КД 2','Нанеси соседнему врагу 80 урона, оглуши на ход и отбрось на 2 клетки по прямой или диагонали. Препятствия прерывают толчок.']
     ]
   },
   "PUDGE": {
@@ -1363,7 +1364,7 @@ const HERO_GUIDE = {
     "tip": "Держи 150 маны в запасе. Если потратить её на оглушение, воскрешение не сработает.",
     "rows": [
       ["Wraithfire Blast", "skeleton_king_hellfire_blast", "100 MP · КД 3", "Бьёт на 1–3 клетки по прямой или диагонали. Наносит 150 урона и оглушает на 1 ход. Между вами не должно быть преград."],
-      ["Reincarnation", "skeleton_king_reincarnation", "150 MP · КД 6", "Когда способность готова, смертельный удар автоматически тратит ману и возвращает героя с 400 HP. В начале матча способность заблокирована. Следи за счётчиком на кнопке."]
+      ["Reincarnation", "skeleton_king_reincarnation", "150 MP · КД 6", "До трёх воскрешений за матч. В первый раз вернёшься с 300 HP, во второй со 150 HP, в третий с 50 HP. Для каждого нужны 150 MP и готовая способность. В начале матча она заблокирована."]
     ]
   },
   "SF": {
@@ -2079,6 +2080,7 @@ function renderControls(viewer) {
   } else if (h.heroKey === "WK") {
     const cd1 = h.cds.s1, cd2 = h.cds.s2;
     const locked = h.turnCount < 3;
+    const used=h.rebirths||0, nextHP=REBIRTH_HP[used];
     html += `
       <button class="skill-btn ${castSkill === 'BLAST' ? 'active-cast' : ''}" onclick="toggleCast('BLAST')" ${(!canAct || h.mana < 100 || cd1 > 0) ? "disabled" : ""}>
         <img src="${assetUrl(FILES.BLAST)}">
@@ -2090,8 +2092,9 @@ function renderControls(viewer) {
       <button class="skill-btn" disabled style="opacity:0.8;">
         <img src="${assetUrl(FILES.REBIRTH)}">
         <div class="skill-info">
-          <span class="skill-title">Reincarnation</span>
-          <span class="skill-meta">${locked ? "Откроется через " + (3 - h.turnCount) + " х." : (cd2 > 0 ? "КД: " + cd2 + " х." : "Готово (150 MP)")}</span>
+          <span class="skill-title">Reincarnation · ${REBIRTH_HP.length-used}/3</span>
+          <span class="skill-meta">${!nextHP ? "Воскрешений не осталось" : locked ? "Откроется через " + (3 - h.turnCount) + " х." : cd2 > 0 ? "КД: " + cd2 + " х." : h.mana<150 ? "Нужно 150 MP" : "Готово · 150 MP"}</span>
+          ${nextHP ? '<span class="skill-meta">Вернётся с '+nextHP+' HP</span>' : ''}
         </div>
       </button>
     `;
@@ -2164,11 +2167,8 @@ function canSteal(h){
   return !!(state.canSteal ?? state.lastCast?.[h.color==='w'?'b':'w']);
 }
 function landingCells(r,c){
-  const cells=[];
-  for(let i=Math.max(0,r-2);i<=Math.min(7,r+2);i++)
-    for(let j=Math.max(0,c-2);j<=Math.min(7,c+2);j++)
-      if((!state.board[i][j] || (i===r && j===c))&&!isWallAt(i,j))cells.push({r:i,c:j});
-  return cells;
+  return getCastTargets('RAZE').filter(pos=>
+    (!state.board[pos.r][pos.c] || (pos.r===r && pos.c===c)) && !isWallAt(pos.r,pos.c));
 }
 function skillReady(h,sp){
   if(sp.id==='STEAL'&&!canSteal(h))return false;
@@ -2595,38 +2595,49 @@ function breakerImpact(skill,hr,hc,r,c){
   const board=state.board, hero=board[hr][hc], dr=Math.sign(r-hr), dc=Math.sign(c-hc);
   const charge=skill==='CHARGE';
   const cells=charge?chargePath(hr,hc,dr,dc):[{r,c}];
-  const hit=cells.at(-1), from={r:hr,c:hc};
-  const to=charge?{r:hit.r-dr,c:hit.c-dc}:from;
-  board[hr][hc]=null;
-  board[to.r][to.c]=hero;
-  // Decide all pushes against the same board, before moving any victim.
-  const pushes=[], victims=[], radius=charge?1:0;
-  for(let y=-radius;y<=radius;y++)for(let x=-radius;x<=radius;x++){
-    const a=hit.r+y,b=hit.c+x,p=board[a]?.[b];
-    if(!p || p===hero)continue;
-    if(!charge)stun(p);
-    else if(p.color!==hero.color)victims.push({a,b,p});
-    if(x||y)cells.push({r:a,c:b});
-    const i=a+(x||y?y:dr),j=b+(x||y?x:dc);
-    if(board[i]?.[j]===null && !isWallAt(i,j))pushes.push({a,b,i,j,p});
+  const hit=cells.at(-1), victim=board[hit.r][hit.c];
+  const stop={r:hit.r-dr,c:hit.c-dc};
+  if(charge){
+    board[hr][hc]=null;
+    board[stop.r][stop.c]=hero;
   }
-  for(const {a,b,p} of victims){
-    if(board[a][b]===p)applyDamage(a,b,100,'Charge of Darkness');
+  const behind=board[hit.r+dr]?.[hit.c+dc];
+  if(victim.color!==hero.color){
+    stun(victim);
+    if(charge && behind){
+      stun(behind);
+      cells.push({r:hit.r+dr,c:hit.c+dc});
+    }
+    applyDamage(hit.r,hit.c,charge?150:80,charge?'Charge of Darkness':'Greater Bash');
   }
-  for(const {a,b,i,j,p} of pushes){
-    if(board[a][b]!==p)continue;
-    board[a][b]=null;
-    board[i][j]=p;
-    delete p.shot;
-    cells.push({r:i,c:j});
+  // A lethal hit can leave an empty square or release an Infest guest.
+  let dest=hit;
+  if(board[hit.r][hit.c]===victim){
+    for(let step=1;step<=(charge?1:2);step++){
+      const a=hit.r+dr*step,b=hit.c+dc*step;
+      if(board[a]?.[b]!==null || isWallAt(a,b))break;
+      dest={r:a,c:b};
+      cells.push(dest);
+    }
+    if(dest!==hit){
+      board[hit.r][hit.c]=null;
+      board[dest.r][dest.c]=victim;
+      delete victim.shot;
+    }
   }
-  triggerBoardAnimation({type:'skill',skill,from,to,cells},false);
+  triggerBoardAnimation({type:'skill',skill,from:charge?{r:hr,c:hc}:hit,to:charge?stop:dest,cells},false);
 }
 
 function getCastTargets(skillId) {
   const hObj = getHero(state.turn);
   if (!hObj) return [];
   const { r: hr, c: hc } = hObj;
+  if(skillId==='TELE'){
+    return getCastTargets('RAZE').filter(({r,c})=>{
+      const t=state.board[r][c];
+      return t && t.color!==state.turn && !t.invis && !isWallAt(r,c);
+    });
+  }
   if(skillId==='CHARGE'){
     const rays=[];
     for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++)
@@ -2643,9 +2654,7 @@ function getCastTargets(skillId) {
       const ar = Math.abs(dr), ac = Math.abs(dc);
       const t = state.board[r][c];
 
-      if(skillId==='TELE'){
-        if(t && t.color!==state.turn && !t.invis && Math.max(ar,ac)<=2)targets.push({r,c});
-      } else if(skillId==='BASH'){
+      if(skillId==='BASH'){
         if(t && t.color!==state.turn && !t.invis && Math.max(ar,ac)===1)targets.push({r,c});
       } else if(skillId==='SHOOT'){
         if(t && t.color!==state.turn && !t.invis && (!ar || !ac || ar===ac) &&
@@ -2746,12 +2755,14 @@ function applyDamage(r, c, dmg, srcName, source, reflected=false) {
 
   if (t.hp <= 0) {
     if(t.guest) return emerge(r,c);
-    if (t.type === "H" && t.heroKey === "WK" && t.turnCount >= 3 && t.mana >= 150 && t.cds.s2 === 0) {
-      t.hp = 400;
+    const nextHP=REBIRTH_HP[t.rebirths||0];
+    if (t.type === "H" && t.heroKey === "WK" && nextHP && t.turnCount >= 3 && t.mana >= 150 && t.cds.s2 === 0) {
+      t.hp = nextHP;
+      t.rebirths=(t.rebirths||0)+1;
       t.mana -= 150;
       t.cds.s2 = 6;
       triggerVoice({side:t.color,hero:'WK',event:'rebirth'});
-      state.log += " 💀 Wraith King ВОЗРОДИЛСЯ (400 HP)!";
+      state.log += " 💀 Wraith King возродился с "+nextHP+" HP. Осталось воскрешений: "+(REBIRTH_HP.length-t.rebirths)+".";
     } else {
       state.board[r][c] = null;
       state.log += " Фигура уничтожена!";
@@ -2886,16 +2897,16 @@ function executeTargetSkill(skillId, r, c, dropR, dropC) {
     const victim=state.board[r][c],cells=[];
     state.board[r][c]=null;
     state.board[dropR][dropC]=victim;
-    for(let i=dropR-1;i<=dropR+1;i++)for(let j=dropC-1;j<=dropC+1;j++){
-      const p=state.board[i]?.[j];
-      if(p && p.color!==h.color)cells.push({r:i,c:j});
+    cells.push({r:dropR,c:dropC});
+    for(const [dr,dc] of [[-1,0],[1,0],[0,-1],[0,1]]){
+      const a=hr+dr,b=hc+dc,p=state.board[a]?.[b];
+      if(p && p.color!==h.color){
+        stun(p);
+        if(p!==victim)cells.push({r:a,c:b});
+      }
     }
     triggerBoardAnimation({type:'skill',skill:skillId,from:{r,c},to:{r:dropR,c:dropC},cells},false);
-    stun(victim);
     applyDamage(dropR,dropC,150,'Telekinesis');
-    for(const pos of cells){
-      if(pos.r!==dropR || pos.c!==dropC)applyDamage(pos.r,pos.c,100,'Telekinesis');
-    }
   } else if(skillId==='CHARGE'||skillId==='BASH'){
     paySkill(h,skillId);
     breakerImpact(skillId,hr,hc,r,c);
