@@ -485,10 +485,13 @@ details:has(#leaders) summary,#leaders .record:first-child{color:#ffda8c}
 .piece-emoji{width:80%;height:80%;display:grid;place-items:center;margin-bottom:7%;pointer-events:none}
 .piece-emoji svg{width:100%;height:100%;fill:#fffdf1;stroke:#0a1321;stroke-width:1.9}
 .piece-b svg{fill:#070b14;stroke:#b7ccec;stroke-width:1.45}
-.vortex{position:absolute;inset:2%;pointer-events:none;z-index:4;border:3px solid #030308;border-radius:23% 36%;box-shadow:0 0 0 1px #e3c18c,inset 0 0 0 1px #9971bc;animation:coil 1.6s ease-in-out infinite alternate}
-.vortex:before{content:'';position:absolute;inset:-4px;border:2px dashed black;border-radius:35%;animation:spinInk 4s linear infinite}
-@keyframes coil{to{border-radius:39% 17%;transform:rotate(-7deg)}}
-@keyframes spinInk{to{transform:rotate(360deg)}}
+/* Each tile contains one phase of the mist. Keep the health bar above it. */
+.hero-token.champion{border:1px solid #06070b;box-shadow:0 0 4px #000}
+.vortex{position:absolute;inset:9%;z-index:3;pointer-events:none}
+.vortex:before{content:"";position:absolute;inset:-26.83%;background:url("assets/obsidian.webp") 0 0 / 800% 800% no-repeat;animation:mistX .4s steps(8) infinite,mistY 3.2s steps(8) infinite}
+@keyframes mistX{to{background-position-x:114.285714%}}
+@keyframes mistY{to{background-position-y:114.285714%}}
+.vortex~.mini-hp{z-index:5}
 .lunge{z-index:6}
 .lunge :is(.hero-token,.piece-emoji,.vortex,.skin-stars){animation:strike 540ms ease-in-out var(--elapsed) both}
 @keyframes strike{0%,100%{transform:none}40%,48%{transform:translate(var(--dx),var(--dy)) scale(1.09)}}
@@ -1987,6 +1990,10 @@ function renderAll() {
               img.classList.add('champion');
               const ring=document.createElement('i');
               ring.className='vortex';
+              if(movedHere || img.classList.contains('piece-hit-anim')){
+                ring.classList.add(movedHere?'piece-move-anim':'piece-hit-anim');
+                ring.style.cssText=img.style.cssText;
+              }
               cell.append(ring);
             }
             const {frame}=itemStyle(heroSkin(p));
