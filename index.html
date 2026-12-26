@@ -3883,6 +3883,25 @@ for(const link of document.querySelectorAll('#networks a, #botLink')){
     }
   });
 }
+// Share one highlight across all paths in each 24 × 24 icon.
+for(const icon of document.querySelectorAll('.format > svg')){
+ const id='metal-'+icon.parentElement.id;
+ const outline=icon.closest('.hero-actions');
+ icon.insertAdjacentHTML('afterbegin',`<defs>
+   <linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="10" y1="2" x2="14" y2="22">
+     <stop stop-color="var(--metal)"/>
+     <stop offset=".29" stop-color="var(--metal)"/>
+     <stop offset=".46" stop-color="#fff"/>
+     <stop offset=".52" stop-color="#f6faff"/>
+     <stop offset=".59" stop-color="var(--metal)"/>
+     <stop offset=".64" stop-color="var(--metal)" stop-opacity=".72"/>
+     <stop offset=".85" stop-color="var(--metal)"/>
+     <stop offset="1" stop-color="var(--metal)"/>
+   </linearGradient>
+ </defs>`);
+ icon.style.setProperty('--metal',icon.parentElement.id==='heroBookBtn'?'#bdcce0':'var(--tone)');
+ icon.style[outline?'stroke':'fill']='url(#'+id+') var(--tone)';
+}
 choose('T');showProfile();setInterval(updateClock,150);
 // Start the socket before images finish loading. Keep the SDK fallback for launches without a signed fragment.
 const sdk=el('telegram-sdk');
