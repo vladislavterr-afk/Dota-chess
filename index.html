@@ -465,15 +465,25 @@ body:has(#heroBook[open]){overflow:hidden}
 #statsMatches>button{text-align:left;font-weight:500;line-height:1.55;white-space:pre-line}
 #matchStats pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:46dvh;overflow:auto;font-size:13px;line-height:1.7;padding:8px;background:#111722}
 #statsStatus{color:#8ce1c5}
-details:not(#networks){border:1px solid #36465c;border-radius:12px;background:#1b2432;padding:0 12px;font-size:14px;overflow-wrap:anywhere}
-details:not(#networks)[open]{padding-bottom:12px;border-color:#629bd5}
-details:not(#networks) summary{list-style:none;padding:13px 0;font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
+details:not(#networks){
+  --panel:#354b68;--edge:#6584a9;--ink:#f0f6ff;
+  border:1px solid var(--edge);border-radius:12px;
+  background:linear-gradient(108deg,var(--panel),#233246);
+  box-shadow:inset 0 1px #ffffff12,0 3px 8px #0002;
+  padding:0 12px;font-size:14px;overflow-wrap:anywhere
+}
+details:has(>#account){--panel:#20598b;--edge:#529ee2;--ink:#cef0ff}
+details#inventory{--panel:#553e82;--edge:#a187e5;--ink:#f2e7ff}
+details:has(>#friends){--panel:#215c5a;--edge:#56aba1;--ink:#c2fff0}
+details:has(>#leaders){--panel:#72491f;--edge:#e0a34f;--ink:#ffe1a0}
+details:has(>#profile){--panel:#394b75;--edge:#778fc6;--ink:#e0e9ff}
+details:not(#networks)[open]{padding-bottom:12px;background:#1c293c}
+details:not(#networks) summary{list-style:none;padding:12px;margin:0 -12px;color:var(--ink);font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
+details:not(#networks)[open] summary{background:linear-gradient(108deg,var(--panel),#233246);border-radius:11px 11px 0 0;margin-bottom:10px;border-bottom:1px solid var(--edge)}
 summary::-webkit-details-marker{display:none}
-details:not(#networks) summary:after{content:'＋';margin-left:auto;color:#94b3dc}
+details:not(#networks) summary:after{content:'＋';margin-left:auto;color:var(--ink);font-size:17px;line-height:24px}
 details:not(#networks)[open] summary:after{content:'−'}
-#account{color:#92cbff}
-#inventory summary{color:#c8b0ff}
-details:has(#leaders) summary,#leaders .record:first-child{color:#ffda8c}
+#leaders .record:first-child{color:#ffda8c}
 #leaders .record:first-child{background:#453421;border-radius:9px;padding:12px 8px}
 #leaders .record:nth-child(2){color:#d2e6ff}
 #leaders .record:nth-child(3){color:#f9b087}
