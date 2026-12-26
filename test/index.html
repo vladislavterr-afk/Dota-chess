@@ -1,0 +1,3848 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Dota Chess Mini App</title>
+<script>
+// Capture launch data before the SDK can change the URL fragment.
+const telegramLaunch = (() => {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const signedData = params.get('tgWebAppData');
+  return {
+    inTelegram: signedData !== null || params.has('tgWebAppPlatform') || params.has('tgWebAppVersion'),
+    initData: () => signedData || window.Telegram?.WebApp?.initData || ''
+  };
+})();
+</script>
+<script id="telegram-sdk" src="https://telegram.org/js/telegram-web-app.js" async></script>
+
+<style>
+  :root {
+    --bg: #121418;
+    --panel: #1b1f26;
+    --border: #2c333f;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #e5534b;
+    --light-sq: #3b4252;
+    --dark-sq: #252a34;
+    --sel-sq: rgba(255, 200, 50, 0.45);
+    --valid-sq: rgba(80, 220, 120, 0.40);
+    --cast-sq: rgba(235, 80, 80, 0.45);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 8px;
+  }
+  .container { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 8px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+  }
+  h1, h2, h3 { text-align: center; margin-bottom: 8px; }
+  h1 { font-size: 20px; color: #ff6b4a; letter-spacing: 0.5px; }
+  .btn {
+    background: #2b323d;
+    color: var(--text);
+    border: 1px solid #3f4856;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    width: 100%;
+    transition: 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: #c93c2b; border-color: #e5534b; color: #fff; }
+  .btn-green { background: #238636; border-color: #2ea043; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  input {
+    width: 100%;
+    background: #0d1117;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px;
+    border-radius: 8px;
+    font-size: 15px;
+    text-align: center;
+    margin-bottom: 8px;
+  }
+  .row { display: flex; gap: 8px; }
+  .hidden { display: none !important; }
+
+  .hero-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  .hero-card {
+    background: #14171d;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 4px;
+    text-align: center;
+    cursor: pointer;
+  }
+  .hero-card.picked { border-color: #f0b429; background: #242016; }
+  .hero-card img { width: 52px; height: 52px; object-fit: cover; border-radius: 8px; margin-bottom: 4px; }
+  .hero-card .name { font-size: 12px; font-weight: 700; }
+  .hero-card .sub { font-size: 10px; color: var(--muted); }
+
+  .hud-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .hud-side { display: flex; align-items: center; gap: 8px; }
+  .hud-side img { width: 34px; height: 34px; border-radius: 6px; object-fit: cover; border: 1px solid #444; }
+  .bars { display: flex; flex-direction: column; gap: 3px; width: 95px; }
+  .bar-bg { background: #0d1117; height: 7px; border-radius: 4px; overflow: hidden; position: relative; }
+  .bar-hp { background: #2ea043; height: 100%; transition: width 0.2s; }
+  .bar-mp { background: #1f6feb; height: 100%; transition: width 0.2s; }
+  .bar-txt { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; }
+
+  .board-wrap {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    border: 2px solid #3f4856;
+    border-radius: 8px;
+    overflow: hidden;
+    position: relative;
+  }
+  .cell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .cell.light { background: var(--light-sq); }
+  .cell.dark { background: var(--dark-sq); }
+  .cell.selected::after, .cell.valid::after, .cell.cast-target::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+  }
+  .cell.selected::after { background: var(--sel-sq); border: 2px solid #ffd33d; }
+  .cell.valid::after { background: var(--valid-sq); }
+  .cell.cast-target::after { background: var(--cast-sq); border: 1px dashed #ff7b72; }
+
+  /* Ходы и способности: короткие анимации, не блокирующие управление. */
+  .piece-move-anim { animation: pieceMoveIn 420ms cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes pieceMoveIn {
+    from { transform: translate(var(--move-from-x, 0px), var(--move-from-y, 0px)) scale(.78); opacity: .35; }
+    70% { transform: translate(0, 0) scale(1.08); opacity: 1; }
+    to { transform: translate(0, 0) scale(1); opacity: 1; }
+  }
+  .piece-hit-anim { animation: pieceHit 520ms ease-out both; }
+  @keyframes pieceHit {
+    0%, 100% { transform: translateX(0) scale(1); filter: drop-shadow(0 0 0 transparent); }
+    18% { transform: translateX(-4px) scale(1.08); filter: drop-shadow(0 0 8px #ff6b4a); }
+    38% { transform: translateX(4px) scale(.96); }
+    58% { transform: translateX(-2px) scale(1.04); }
+    78% { transform: translateX(2px) scale(1); }
+  }
+  .cell.ice-wall-cell { box-shadow: inset 0 0 0 3px #8deaff; background-image: linear-gradient(135deg, rgba(115,220,255,.32), rgba(20,90,150,.65)); }
+  .cell.ice-wall-cell::after { content: "❄"; position:absolute; z-index:3; font-size:clamp(15px,3.5vw,25px); color:#d8f8ff; text-shadow:0 0 8px #31cfff; pointer-events:none; }
+  .cell.wall-preview { outline:2px dashed #9beaff; outline-offset:-3px; }
+  .icewall-controls { display:flex; align-items:center; justify-content:center; gap:7px; padding:7px; background:#101923; border:1px solid #4b7184; border-radius:9px; }
+  .icewall-controls button { min-width:38px; height:34px; border-radius:7px; border:1px solid #4b7184; background:#183447; color:#e8faff; font-size:18px; font-weight:800; }
+  .icewall-controls .wall-cast { min-width:92px; font-size:12px; background:#17627d; }
+  .cell.effect-cell.effect-SS::before { animation: sunStrikePulse 950ms ease-out both; }
+  .cell.effect-cell.effect-METEOR::before { animation: meteorPulse 850ms cubic-bezier(.15,.75,.25,1) both; }
+  .cell.effect-cell.effect-TORNADO::before { animation: tornadoPulse 900ms ease-in-out both; }
+  @keyframes sunStrikePulse { 0% { opacity:0; transform:scale(.1); } 20% {opacity:1; transform:scale(1.35); } 45% {opacity:.95; transform:scale(.9); } 100% {opacity:0; transform:scale(1.9);} }
+  @keyframes meteorPulse { 0% {opacity:0; transform:translateY(-18px) scale(.2) rotate(-35deg);} 35% {opacity:1; transform:translateY(0) scale(1.25) rotate(15deg);} 65% {opacity:.9; transform:scale(.85) rotate(45deg);} 100% {opacity:0; transform:scale(1.8) rotate(90deg);} }
+  @keyframes tornadoPulse { 0% {opacity:0; transform:scale(.2) rotate(0deg);} 35% {opacity:1; transform:scale(1.25) rotate(180deg);} 100% {opacity:0; transform:scale(1.8) rotate(540deg);} }
+  .cell.effect-cell::before {
+    content: ""; position: absolute; inset: 7%; border-radius: 12px; z-index: 1;
+    pointer-events: none; animation: skillPulse 760ms ease-out both;
+  }
+  .cell.effect-SS::before { background: radial-gradient(circle, rgba(255,220,80,.9), rgba(255,130,20,.18) 65%, transparent 72%); }
+  .cell.effect-METEOR::before, .cell.effect-RAZE::before { background: radial-gradient(circle, rgba(255,95,45,.9), rgba(255,35,20,.16) 68%, transparent 74%); }
+  .cell.effect-TORNADO::before { background: radial-gradient(circle, rgba(125,220,255,.85), rgba(80,160,255,.14) 68%, transparent 74%); }
+  .cell.effect-CS::before { background: radial-gradient(circle, rgba(145,225,255,.95), rgba(80,180,255,.16) 68%, transparent 74%); }
+  .cell.effect-BLAST::before, .cell.effect-REQUIEM::before { background: radial-gradient(circle, rgba(210,110,255,.9), rgba(120,50,220,.16) 68%, transparent 74%); }
+  .cell.effect-ATTACK::before { background: radial-gradient(circle, rgba(255,100,70,.88), rgba(220,45,35,.14) 68%, transparent 74%); }
+  .cell.effect-TELE::before { background: radial-gradient(circle, #e5ff9e, #67df49bd 38%, transparent 72%); }
+  .cell.effect-CHARGE::before, .cell.effect-BASH::before { background: radial-gradient(circle, #fff, #18cbf3c9 35%, transparent 75%); }
+  .cell.effect-HOOK::before, .cell.effect-DISMEMBER::before { background: radial-gradient(circle, #ffdb9a, #ef382bbd 48%, transparent 75%); }
+  .cell.effect-GW::before, .cell.effect-ORB::before, .cell.effect-INVOKE::before { background: radial-gradient(circle, rgba(100,220,170,.8), rgba(60,180,140,.12) 68%, transparent 74%); }
+  @keyframes skillPulse {
+    0% { opacity: 0; transform: scale(.25) rotate(0deg); }
+    28% { opacity: 1; transform: scale(1.15) rotate(35deg); }
+    100% { opacity: 0; transform: scale(1.7) rotate(80deg); }
+  }
+  .board-wrap.effect-flash { animation: boardFlash 520ms ease-out; }
+  @keyframes boardFlash { 0%,100% { box-shadow: inset 0 0 0 0 transparent; } 35% { box-shadow: inset 0 0 28px 4px rgba(255,190,80,.48); } }
+  @media (prefers-reduced-motion: reduce) {
+    .piece-move-anim, .piece-hit-anim, .cell.effect-cell::before, .board-wrap.effect-flash { animation-duration: 1ms !important; }
+  }
+
+  .coord-rank {
+    position: absolute;
+    top: 2px;
+    left: 3px;
+    font-size: 9px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.55);
+    pointer-events: none;
+    z-index: 1;
+    line-height: 1;
+  }
+  .coord-file {
+    position: absolute;
+    bottom: 2px;
+    right: 3px;
+    font-size: 9px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.55);
+    pointer-events: none;
+    z-index: 1;
+    line-height: 1;
+  }
+
+  .piece-emoji { font-size: 26px; line-height: 1; z-index: 2; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.7)); }
+  .piece-w { color: #ffffff; }
+  .piece-b { color: #111317; text-shadow: 0 0 2px #fff, 0 0 3px #fff; }
+  .hero-token {
+    width: 82%; height: 82%; border-radius: 6px; object-fit: cover; z-index: 2;
+    border: 2px solid #fff;
+  }
+  .hero-token.side-b { border-color: #ff5555; }
+  .hero-token.side-w { border-color: #58a6ff; }
+  .hero-token.invis { opacity: 0.45; border-style: dashed; }
+
+  .mini-hp {
+    position: absolute; bottom: 2px; left: 10%; width: 80%; height: 4px;
+    background: rgba(0,0,0,0.75); border-radius: 2px; z-index: 3; overflow: hidden;
+  }
+  .mini-hp-fill { height: 100%; background: #3fb950; }
+  .status-badge {
+    position: absolute; top: 1px; right: 2px; font-size: 11px; z-index: 4;
+    background: rgba(0,0,0,0.7); border-radius: 4px; padding: 0 2px;
+  }
+
+  .log-box {
+    background: #0d1117; border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; font-size: 12px; color: #c9d1d9; min-height: 36px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .turn-pill {
+    padding: 2px 8px; border-radius: 12px; font-weight: 700; font-size: 11px; white-space: nowrap;
+  }
+  .turn-my { background: #238636; color: #fff; }
+  .turn-enemy { background: #30363d; color: #8b949e; }
+
+  .skills-panel { display: flex; flex-direction: column; gap: 6px; }
+  .orbs-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .orb-btn {
+    width: 44px; height: 44px; border-radius: 8px; border: 1px solid #444;
+    background: #161b22; padding: 2px; cursor: pointer; position: relative;
+  }
+  .orb-btn img { width: 100%; height: 100%; border-radius: 6px; }
+  .active-orbs { display: flex; gap: 4px; background: #0d1117; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); }
+  .active-orbs img { width: 26px; height: 26px; border-radius: 50%; }
+  .skill-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .skill-list .ultimate { grid-column:1 / -1; border-color:#914932; background:linear-gradient(100deg,#39201e,#241b20) }
+  .skill-list .ultimate .skill-title { color:#ffc59e }
+  .invoker-help-btn {
+    width: 34px; min-width: 34px; height: 34px; flex: 0 0 34px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 50%; border: 2px solid #f0b429;
+    background: #3a2d12; color: #fff; font-size: 19px;
+    font-weight: 900; line-height: 1; cursor: pointer;
+    box-shadow: 0 0 0 2px rgba(240,180,41,.16);
+  }
+  .invoker-help-btn:active { transform: scale(.94); }
+  .invoker-help {
+    background: #10151c; border: 1px solid #465363; border-radius: 9px;
+    padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .invoker-help-title { font-size: 11px; color: #c9d1d9; font-weight: 800; display:flex; justify-content:space-between; }
+  .invoker-help-row { display:flex; align-items:center; gap:7px; min-height:22px; }
+  .invoker-combo { display:flex; gap:2px; min-width:54px; }
+  .invoker-orb-tag {
+    width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center;
+    border-radius:50%; font-size:10px; font-weight:900; color:#111; line-height:1;
+  }
+  .invoker-orb-q { background:#8fd3ff; }
+  .invoker-orb-w { background:#d5a5ff; }
+  .invoker-orb-e { background:#ff9b62; }
+  .invoker-help-name { font-size:11px; font-weight:700; flex:1; }
+  .invoker-help-cost { font-size:10px; color:var(--muted); white-space:nowrap; }
+  .skill-btn {
+    display: flex; align-items: center; gap: 8px; background: #1c2128;
+    border: 1px solid #373e47; border-radius: 8px; padding: 6px; cursor: pointer; text-align: left; color: var(--text);
+  }
+  .skill-btn.active-cast { border-color: #f85149; background: #32181a; }
+  .skill-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .skill-btn img { width: 34px; height: 34px; border-radius: 6px; flex-shrink: 0; }
+  .skill-info { display: flex; flex-direction: column; overflow: hidden; }
+  .skill-title { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .skill-meta { font-size: 10px; color: var(--muted); }
+  .passive-skill { font-size: 11px; color: #c9d1d9; text-align: center; }
+  .passive-skill strong { color: #ff9a97; }
+  .room-code-box {
+    font-size: 22px; font-weight: 800; letter-spacing: 3px; text-align: center;
+    background: #0d1117; padding: 10px; border-radius: 8px; border: 1px dashed #58a6ff;
+    color: #58a6ff; margin: 8px 0; cursor: pointer;
+  }
+body{background:radial-gradient(ellipse at 50% 0%,#242e40,transparent 58%),#0d1016}
+#screen-lobby{margin-top:clamp(4px,4vh,44px);padding:18px;background:#151b25;border-color:#323d4d}
+#screen-lobby h1{font:900 27px Georgia,serif;letter-spacing:2px;color:#fff4db;margin:4px 0 16px}
+#screen-lobby h1 span{color:#ff8268}
+.voice-toggle{cursor:pointer;border:1px solid #394960;border-radius:9px;color:#dae4f6;background:#1d2838;min-width:36px;min-height:36px;padding:5px;font-size:16px;line-height:1}
+.voice-toggle[aria-pressed=false]{background:#10151e}
+#screen-lobby .voice-toggle,#screen-pick .voice-toggle{float:right;margin-left:4px}
+#formats{display:grid;gap:8px}
+.format{display:flex;align-items:center;text-align:left;background:#10151e;color:#eef3fc;border:1px solid #323b49;border-radius:11px;padding:12px;gap:12px;cursor:pointer;width:100%}
+.format svg{width:30px;flex:none;fill:var(--tone)}
+.format strong{font-size:16px;letter-spacing:1px;color:var(--tone)}
+.format small{display:block;color:#bbc6d6;font-size:12px;margin-top:4px;line-height:1.35}
+.format:after{content:'';margin-left:auto;border:1px solid #596375;border-radius:50%;width:13px;height:13px;flex:none}
+.format[aria-pressed=true]{border-color:var(--tone);background:linear-gradient(100deg,color-mix(in srgb,var(--tone) 12%,#10151e),#10151e)}
+.format[aria-pressed=true]:after{background:var(--tone);box-shadow:inset 0 0 0 3px #10151e}
+.note,details{font-size:12px;line-height:1.5;color:#bac5d5;margin:10px 0}
+summary{cursor:pointer;color:#dae4f6}
+#screen-lobby .btn{min-height:42px}
+#screen-lobby .row{margin-top:4px;border-top:1px solid #323b49;padding-top:12px}
+#screen-lobby input{min-width:0}
+#matchbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:12px;font-weight:bold;gap:4px}
+#clock{font: bold 14px monospace;white-space:pre}
+#quit{cursor:pointer;color:#ffb4a9;background:#291e23;border:1px solid #663a41;padding:6px;border-radius:6px}
+#pickMode{text-align:center;font-weight:bold;letter-spacing:2px;margin:6px}
+#result{background:#222c39;text-align:center;padding:10px;border-radius:8px;font-size:14px}
+#history{white-space:pre-line}
+#screen-pick .btn{margin-top:10px}
+.hero-card[aria-disabled=true]{opacity:.48;pointer-events:none}
+.hero-card.picked[aria-disabled=true]{opacity:1}
+.hero-card.picked .sub{display:none}
+.hero-card.picked::after{content:"Чёрные";font-size:11px;color:#ffd183}
+
+#social,#breakDialog{background:var(--panel);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:13px}
+#social{position:relative;padding:4px}
+.socialRow{display:flex;align-items:center;gap:6px}
+#social button,#breakDialog button{border:1px solid #39465b;background:#283242;color:inherit;border-radius:8px;cursor:pointer;min-height:38px;min-width:40px;padding:5px 9px;font-weight:600}
+#social button:active,#social button[aria-expanded=true]{background:#405270}
+#social button:disabled{opacity:.5}
+#social #alarm,#social #faces{font-size:20px}
+#social #yes,#breakDialog .agree{background:#17604e;border-color:#33947b}
+#socialText,#offerLabel{flex:1;text-align:center;font-variant-numeric:tabular-nums}
+#socialText{color:#b4c5dc}
+#social.paused #socialText{font-size:16px;font-weight:bold;color:#ffce76}
+#offerRow{padding-top:5px}
+#faceList{max-height:40vh;overflow-y:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding-top:5px}
+#faceList button{font-size:12px;padding:4px}
+#faceList .pin-option{display:flex;align-items:center;justify-content:center;gap:4px}
+#faceList b{display:block;font-size:23px}
+#bubble{position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);white-space:nowrap;pointer-events:none;z-index:20;background:#101823f5;border:1px solid #607493;border-radius:18px;padding:8px 14px;font-size:15px;box-shadow:0 6px 16px #0006}
+#breakDialog{margin:auto;padding:18px;width:min(330px,94vw)}
+#breakDialog::backdrop{background:#060a12bb}
+#breakDialog label,#breakDialog button{flex:1;min-width:0}
+#breakDialog input{display:block;margin-top:5px;width:100%;user-select:text;font-size:20px;background:#10151d;color:white;border:1px solid #44536a;border-radius:8px;padding:10px}
+#breakDialog p{margin:12px 0;color:#b4c5dc;line-height:1.45}
+#botLink { background:#123249; border-color:#2b82af; color:#b9eaff; text-decoration:none; margin-top:10px }
+#networks a { display:flex; justify-content:space-between; align-items:center; padding:12px 2px; color:#e6edf3; text-decoration:none; border-bottom:1px solid var(--border) }
+#networks { border:1px solid #d89043;border-radius:10px;padding:8px;background:linear-gradient(140deg,#302315,#171c25);box-shadow:0 0 16px #d8904340 }
+#networks summary { color:#ffd183;font-size:16px;font-weight:800 }
+#networks[open] summary { display:block;padding:4px 0 8px; }
+#bubble video,#bubble img { width:84px;height:84px;object-fit:contain;display:block; }
+#redeemStatus:not(:empty) { margin-top:8px;color:#c5dcfa }
+#inventoryItems { display:grid;gap:7px;margin-top:10px }
+#inventoryItems h3 { display:flex;align-items:center;gap:7px;margin:5px 0 1px;color:#eef3fc;font-size:14px }
+#inventoryItems h3 small { color:#a5b4ca;font-weight:500 }
+.inventory-item { background:#101620;border:1px solid #323d4d;border-radius:10px;padding:9px;min-width:0;overflow-wrap:anywhere }
+.inventory-item strong { display:block;color:#edf2fa;font-size:13px;line-height:1.3 }
+.inventory-item .rarity { display:block;margin-top:4px;color:#b3bfd1;font-size:11px;font-weight:600 }
+.inventory-item .unique { color:#ffcf72 }
+.inventory-item img,.inventory-item video { width:54px;height:54px;object-fit:contain;border-radius:8px;display:block;background:#0b1018 }
+.skin-item { display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px }
+.skin-item.equipped { border-color:#347765;background:#112521 }
+.skin-item .btn { width:auto;padding:7px 10px;font-size:13px }
+.skin-item .worn { color:#7ee4bd;font-size:11px;font-weight:600 }
+.pin-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:6px }
+.pin-grid .inventory-item { text-align:center;padding:9px 4px }
+.pin-grid .inventory-item strong { font-size:12px }
+.pin-grid img,.pin-grid video { margin:0 auto 7px }
+.dev-gold { border:2px solid #ffd15e!important;box-shadow:0 0 6px #ffd15e,0 0 14px #d68a24!important }
+.dev-red { border:2px solid #ff5964!important;box-shadow:0 0 6px #ff5964,0 0 14px #af1738!important }
+.skin-stars { position:absolute;inset:3px;color:#ffd15e;font-size:clamp(7px,2vw,11px);display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none;z-index:4;text-shadow:0 0 3px #000 }
+.dev-pin { border-radius:10px;padding:2px;position:relative }
+.dev-pin::after { content:'✦';position:absolute;right:-7px;top:-8px;color:#ffd15e;text-shadow:0 0 5px currentColor;font-size:17px }
+.dev-pin.dev-red::after { color:#ff5964 }
+#networks a span { color:#8ed5ff; font-size:12px }
+#tryHero {color:#72ebc6;background:#123530;border-color:#32766a}
+#lab {display:grid; gap:6px}
+#lab .labRow {display:grid; grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#lab .btn,#lab select {padding:9px 5px;font-size:13px;min-height:40px}
+#lab select {width:100%;min-width:0;background:#111923;color:#fff;border:1px solid var(--border);border-radius:8px}
+#labTools {display:grid;gap:7px;padding:10px}
+#labTools label {display:flex;align-items:center;gap:8px;font-size:14px}
+#labTools input {width:20px;height:20px;margin:0;accent-color:#67e6bb}
+#labMeter {font-size:13px;text-align:center;color:#89edcf;font-variant-numeric:tabular-nums}
+#labNotice {font-size:13px;text-align:center;color:#ffce72}
+#board.placing .cell {cursor:crosshair}
+#board.placing .cell:empty {box-shadow:inset 0 0 0 2px #67e6bb77}
+#spellDialog{margin:auto;width:min(420px,95vw);max-height:92dvh;padding:16px;background:#161d2a;color:#eef3ff;border:1px solid #535070;border-radius:16px}
+#spellDialog::backdrop{background:#050913d9}
+#spellDialog header,#spellDialog footer{display:flex;align-items:center;gap:8px;justify-content:space-between}
+#spellDialog h2{font-size:18px}
+#spellDialog p{font-size:13px;line-height:1.4;color:#c2c8d9;margin:8px 0 12px}
+#spellCount,.spell-warning{color:#ffda91;font-size:12px}
+#spellOptions{display:grid;gap:5px;margin-bottom:10px}
+#spellOptions button{display:flex;align-items:center;text-align:left;gap:10px;background:#202939;color:#f0f4ff;padding:5px 9px;border:1px solid #364359;border-radius:9px;font-weight:600;cursor:pointer}
+#spellOptions button[aria-pressed=true]{background:#352c47;border-color:#bb94e6}
+#spellOptions img{width:34px;height:34px;border-radius:6px}
+#spellOptions small{display:flex;gap:3px;align-items:center;color:#b7c5de;margin-top:3px}
+#spellOptions i{font-style:normal}
+#spellOptions b{margin-left:auto;width:23px;height:23px;line-height:21px;text-align:center;border:1px solid #606d82;border-radius:50%}
+#spellOptions b:not(:empty){background:#e6c4ff;border-color:#e6c4ff;color:#331d45}
+#spellOptions button:disabled,#spellConfirm:disabled{opacity:.52;cursor:default}
+#spellDialog footer{position:sticky;bottom:0;background:#161d2a;padding-top:4px}
+#spellDialog footer button{padding:10px 4px;font-size:13px}
+#spellDialog header button{background:none;color:#d9bcff;border:0;font-size:13px;cursor:pointer;padding:5px}
+
+#heroBookBtn{background:#242c44;border-color:#475c8c;color:#c6dbff}
+#heroBookBtn svg{vertical-align:-3px;margin-right:5px}
+#heroBook{margin:auto;width:min(480px,96vw);max-width:none;height:min(880px,94dvh);max-height:96dvh;padding:0;background:#121924;color:#f3f6ff;border:1px solid #46546b;border-radius:18px;overflow:hidden}
+#heroBook[open]{display:flex;flex-direction:column}
+#heroBook::backdrop{background:#030711dc}
+body:has(#heroBook[open]){overflow:hidden}
+#heroBook header{display:flex;align-items:center;justify-content:space-between;padding:7px 12px 3px}
+#heroBook h2{margin:0;font-size:17px}
+#heroBook button{cursor:pointer;background:none;color:#c6dbff;border:0;font-weight:600}
+#heroBook header button{padding:11px 4px;font-size:14px}
+#bookRoster{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;padding:3px 9px 10px;border-bottom:1px solid #354054}
+#bookRoster button{padding:2px;border:2px solid transparent;border-radius:11px;min-width:0}
+#bookRoster button[aria-pressed=true]{border-color:var(--hero)}
+#bookRoster img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:7px}
+#bookPage{overflow:auto;overscroll-behavior:contain;padding:14px;line-height:1.42;font-size:14px;color:#d6dfed;background:linear-gradient(var(--tint),transparent 150px)}
+#bookPage h3{text-align:left;font-size:23px;color:var(--hero);margin:0 0 4px}
+#bookPage dl{display:grid;grid-template-columns:repeat(4,1fr);background:#233045;padding:10px 0;border-radius:10px;text-align:center;margin:12px 0}
+#bookPage dl div+div{border-left:1px solid #415069}
+#bookPage dt{font-size:11px}#bookPage dd{font-size:18px;color:white;font-weight:700;margin:0}
+#bookPage table{border-collapse:collapse;width:100%;font-size:inherit;color:inherit}
+#bookPage caption{text-align:left;color:#afbed5;font-size:12px;padding:2px 0 8px}
+#bookPage tr{border-top:1px solid #354054}
+#bookPage td,#bookPage th{vertical-align:top;padding:12px 0;text-align:left}
+#bookPage th{width:47px}#bookPage th img,#bookPage th i{display:block;width:38px;height:38px;object-fit:cover;border-radius:9px}
+#bookPage th i{font:24px/38px sans-serif;text-align:center;background:#29354a;color:var(--hero)}
+#bookPage h4{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;font-size:15px;color:var(--hero);margin-bottom:4px}
+#bookPage small{margin-left:auto;color:#c5d5ef;font-size:12px;font-weight:500}
+#bookPage code{padding:1px 5px;background:#333e56;color:#fff;border-radius:4px;font-size:13px}
+#bookPage aside,#am-tip{border-left:3px solid var(--hero);background:#202b3d;padding:10px 12px;border-radius:0 8px 8px 0}
+#am-tip{font-size:13px;line-height:1.45}
+#bookPage b,#am-tip b{color:var(--hero)}
+#matchStats{font-size:13px;line-height:1.5}
+#matchStats select{min-width:0;flex:1;background:#1b2331;border:1px solid #475671;color:#eee;padding:9px 2px;border-radius:7px}
+#matchStats .row{margin:8px 0}
+#matchStats #statsVersion{display:block;width:100%;padding:10px 8px;margin:8px 0 4px;font-size:14px;color:#ffd183}
+#statsPatchNote{color:#c3cfe0;font-size:13px;line-height:1.45}
+#matchStats table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#matchStats td,#matchStats th{border-bottom:1px solid #374050;text-align:right;padding:7px 2px}
+#matchStats :is(td,th):first-child{text-align:left}
+#matchStats :is(h3,th){color:#ffd183;margin:12px 0 3px}
+#matchStats .btn{font-size:13px;margin:3px 0}
+#matchStats #reloadStats{width:40px;font-size:17px;padding:6px}
+#statsMatches>button{text-align:left;font-weight:500;line-height:1.55;white-space:pre-line}
+#matchStats pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:46dvh;overflow:auto;font-size:13px;line-height:1.7;padding:8px;background:#111722}
+#statsStatus{color:#8ce1c5}
+details:not(#networks){border:1px solid #36465c;border-radius:12px;background:#1b2432;padding:0 12px;font-size:14px;overflow-wrap:anywhere}
+details:not(#networks)[open]{padding-bottom:12px;border-color:#629bd5}
+details:not(#networks) summary{list-style:none;padding:13px 0;font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
+summary::-webkit-details-marker{display:none}
+details:not(#networks) summary:after{content:'＋';margin-left:auto;color:#94b3dc}
+details:not(#networks)[open] summary:after{content:'−'}
+#account{color:#92cbff}
+#inventory summary{color:#c8b0ff}
+details:has(#leaders) summary,#leaders .record:first-child{color:#ffda8c}
+#leaders .record:first-child{background:#453421;border-radius:9px;padding:12px 8px}
+#leaders .record:nth-child(2){color:#d2e6ff}
+#leaders .record:nth-child(3){color:#f9b087}
+.record{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;border-top:1px solid #354357;padding:11px 1px;color:#ecf2ff;font-weight:600;white-space:normal}
+.record strong{font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+.record small{color:#adbed6;font-weight:400}
+.record button{background:#253e59;color:#b5deff;border:1px solid #416186;border-radius:8px;padding:8px}
+#friends .btn{margin-top:7px}
+.piece-emoji{width:80%;height:80%;display:grid;place-items:center;margin-bottom:7%;pointer-events:none}
+.piece-emoji svg{width:100%;height:100%;fill:#fffdf1;stroke:#0a1321;stroke-width:1.9}
+.piece-b svg{fill:#070b14;stroke:#b7ccec;stroke-width:1.45}
+.vortex{position:absolute;inset:2%;pointer-events:none;z-index:4;border:3px solid #030308;border-radius:23% 36%;box-shadow:0 0 0 1px #e3c18c,inset 0 0 0 1px #9971bc;animation:coil 1.6s ease-in-out infinite alternate}
+.vortex:before{content:'';position:absolute;inset:-4px;border:2px dashed black;border-radius:35%;animation:spinInk 4s linear infinite}
+@keyframes coil{to{border-radius:39% 17%;transform:rotate(-7deg)}}
+@keyframes spinInk{to{transform:rotate(360deg)}}
+.lunge{z-index:6}
+.lunge :is(.hero-token,.piece-emoji,.vortex,.skin-stars){animation:strike 540ms ease-in-out var(--elapsed) both}
+@keyframes strike{0%,100%{transform:none}40%,48%{transform:translate(var(--dx),var(--dy)) scale(1.09)}}
+.cell.effect-cell:before,.cell .piece-hit-anim{animation-delay:var(--impact,0ms)!important}
+.rune{position:absolute;z-index:8;pointer-events:none;font:bold clamp(23px,7vw,40px)/1 sans-serif;text-shadow:0 1px 3px black,0 0 9px currentColor;animation:burstRune .6s ease-out both}
+@keyframes burstRune{from{transform:scale(.1) rotate(-60deg)}35%{transform:scale(1.35)}to{opacity:0;transform:scale(1.7)}}
+@keyframes riseRune{from{transform:translateY(45%) scale(.6)}to{transform:translateY(-65%) scale(1.4);opacity:0}}
+@keyframes spiral{from{transform:rotate(-240deg) scale(1.6)}to{transform:scale(.25);opacity:0}}
+@keyframes bolt{from{transform:translate(var(--sx),var(--sy)) scale(.6)}45%{transform:none}to{opacity:0;transform:scale(1.8)}}
+@media(prefers-reduced-motion:reduce){.lunge>*,.vortex,.vortex:before,.rune{animation:none!important}.rune{display:none}}
+</style>
+</head>
+<body>
+
+<div class="container">
+  <!-- ЭКРАН 1: ЛОББИ -->
+  <div id="screen-lobby" class="card">
+    <button class="voice-toggle hidden" type="button" aria-label="Звук игры"></button>
+    <h1><span>♞</span> DOTA CHESS</h1>
+    <div id="formats" role="group" aria-label="Режим партии"></div>
+    <div id="description" class="note" aria-live="polite"></div>
+    <div style="display:grid;gap:8px">
+      <button class="btn btn-green hidden" id="queue" onclick="findGame()">Найти соперника · ±25 MMR</button>
+      <button class="btn btn-primary" onclick="openRoomSettings()">Создать онлайн-комнату</button>
+      <button class="btn" id="tryHero" onclick="startLab()">◎ Испытать героя</button>
+      <button class="btn" id="heroBookBtn" onclick="openHeroBook()" aria-haspopup="dialog"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21"/></svg>Посмотреть персонажей</button>
+      <button class="btn" id="bot" onclick="startBot()">Против бота</button>
+      <button class="btn" id="local" onclick="startHotseat()">Вдвоём на одном экране</button>
+      <div class="row">
+        <input id="join-code-input" aria-label="Код комнаты" placeholder="Код друга" maxlength="8" autocomplete="off" style="margin:0;text-transform:uppercase" onkeydown="if(event.key==='Enter')joinRoom()">
+        <button class="btn btn-green" style="width:auto" onclick="joinRoom()">Войти</button>
+      </div>
+    </div>
+    <p id="lobby-status" role="status" style="font-size:12px;color:#ffc475;text-align:center;margin-top:8px"></p>
+    <a class="btn hidden" id="botLink" href="https://t.me/mobachessbot" target="_blank" rel="noopener noreferrer">Открыть бота в Telegram ↗</a>
+    <details id="networks" open ontoggle="if(!this.open)this.open=true"><summary>Наши соцсети</summary>
+      <a href="https://t.me/dotaChessnews" target="_blank" rel="noopener noreferrer">Telegram-канал <span>@dotaChessnews ↗</span></a>
+      <a href="https://tiktok.com/@dotaachess" target="_blank" rel="noopener noreferrer">TikTok <span>@dotaachess ↗</span></a>
+      <a href="https://t.me/mobachessbot" target="_blank" rel="noopener noreferrer">Игровой бот <span>@mobachessbot ↗</span></a>
+    </details>
+    <details><summary>Как играть</summary>Уничтожь героя соперника. Выбери фигуру и подсвеченную клетку. Если цель пережила удар, атакующий остаётся на месте. Способности расходуют ману, большинство завершает ход. В Турбо и All Pick при истечении времени ход переходит сопернику. В Ranked проигрывает тот, у кого закончилось время. При входе по коду режим выбирается автоматически.</details>
+    <details><summary id="account">Тестовый профиль · офлайн</summary><div id="myTelegramId" style="user-select:text;padding:6px 0"></div><div id="recent" style="white-space:pre-line"></div></details>
+    <details id="matchStats" class="hidden">
+      <summary>Статистика матчей · закрытый раздел</summary>
+      <label for="statsVersion">Версия баланса</label>
+      <select id="statsVersion"><option value="">Текущая версия</option></select>
+      <div id="statsPatchNote"></div>
+      <div class="row">
+        <select aria-label="Фильтр партий" id="statsMode">
+          <option value="">Все онлайн</option><option value="rated">С рейтингом</option><option value="friends">По коду</option>
+          <option value="A">All Pick</option><option value="R">Ranked</option><option value="T">Turbo</option>
+        </select>
+        <button class="btn" id="reloadStats" aria-label="Обновить">↻</button>
+      </div>
+      <p id="statsStatus" role="status"></p>
+      <div id="statsSummary"></div><div id="statsMatches"></div>
+    </details>
+    <details id="inventory"><summary>Инвентарь и коды</summary>
+      <div class="row"><input id="redeemCode" aria-label="Код награды" placeholder="Код награды" maxlength="12" autocomplete="off" style="margin:0;text-transform:uppercase">
+      <button class="btn btn-green" style="width:auto" onclick="redeemCode()">Активировать</button></div>
+      <p id="redeemStatus" role="status"></p><div id="inventoryItems"></div>
+    </details>
+    <details><summary>Друзья</summary><div id="friends"></div></details>
+    <details><summary>Топ-10 игроков</summary><div id="leaders" style="white-space:pre-line"></div></details>
+    <details><summary id="profile"></summary><div id="history"></div></details>
+
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+  <!-- ЭКРАН 2: ОЖИДАНИЕ И ПИК ГЕРОЕВ -->
+  <div id="screen-pick" class="card hidden">
+    <button class="voice-toggle hidden" type="button" aria-label="Звук игры"></button>
+    <h2>Выбор героя</h2>
+<div id="pickMode"></div><div id="invite"></div>
+    <div id="room-share-area" class="hidden">
+      <div style="font-size:11px; color:var(--muted); text-align:center;">Нажми на код, чтобы скопировать и отправить другу:</div>
+      <div id="display-room-code" class="room-code-box" onclick="copyRoomCode()">----</div>
+      <div id="conn-status" style="font-size:12px; text-align:center; color:#f0b429; margin-bottom:8px;">Ожидание подключения второго игрока...</div>
+    </div>
+
+    <div id="pick-turn-label" style="font-size:13px; font-weight:700; text-align:center; color:#58a6ff;">Выбери своего героя:</div>
+    <div class="hero-grid">
+      <div class="hero-card" id="card-INV" onclick="pickHero('INV')">
+        <img data-asset="invoker.webp" data-hero="INV" alt="Invoker">
+        <div class="name">Invoker</div>
+        <div class="sub">900 HP | Q/W/E</div>
+      </div>
+      <div class="hero-card" id="card-SF" onclick="pickHero('SF')">
+        <img data-asset="sf_icon.webp" data-hero="SF" alt="SF">
+        <div class="name">Shadow Fiend</div>
+        <div class="sub">1000 HP | 280 ATK</div>
+      </div>
+      <div class="hero-card" id="card-WK" onclick="pickHero('WK')">
+        <img data-asset="skeleton_king (1).png" alt="WK">
+        <div class="name">Wraith King</div>
+        <div class="sub">800 HP | Rebirth ×3</div>
+      </div>
+      <div class="hero-card" id="card-LS" onclick="pickHero('LS')">
+        <img data-asset="life_stealer.png" alt="Lifestealer">
+        <div class="name">Lifestealer</div>
+        <div class="sub">740 HP | 350 ATK</div>
+      </div>
+      <div class="hero-card" id="card-PUDGE" onclick="pickHero('PUDGE')">
+        <img data-asset="pudge.png" alt="Pudge">
+        <div class="name">Pudge</div>
+        <div class="sub">900 HP | 240 ATK</div>
+      </div>
+      <div class="hero-card" id="card-RUB" onclick="pickHero('RUB')">
+        <img data-asset="rubick.png" alt="Rubick">
+        <div class="name">Rubick</div>
+        <div class="sub">650 HP | 180 ATK</div>
+      </div>
+      <div class="hero-card" id="card-SB" onclick="pickHero('SB')">
+        <img data-asset="spirit_breaker.png" alt="Spirit Breaker">
+        <div class="name">Spirit Breaker</div>
+        <div class="sub">600 HP | 250 ATK</div>
+      </div>
+      <div class="hero-card" id="card-AM" onclick="pickHero('AM')">
+        <img data-asset="antimage.png" alt="Anti-Mage">
+        <div class="name">Anti-Mage</div>
+        <div class="sub">750 HP | 210 ATK</div>
+      </div>
+      <div class="hero-card" id="card-HW" onclick="pickHero('HW')">
+        <img data-asset="hoodwink.png" alt="Hoodwink">
+        <div class="name">Hoodwink</div>
+        <div class="sub">750 HP | 180 ATK</div>
+      </div>
+    </div>
+    <p id="pick-status" style="font-size:12px; color:var(--muted); text-align:center; margin-top:10px;"></p>
+<button id="skip" class="btn hidden" onclick="sendBan('')">Пропустить бан</button>
+<button class="btn" onclick="leaveRoom()">В меню</button>
+  </div>
+
+  <!-- ЭКРАН 3: ИГРОВАЯ ДОСКА -->
+  <div id="screen-game" class="hidden" style="display:flex; flex-direction:column; gap:6px;">
+<div id="matchbar"><span id="modeName"></span><span id="clock"></span><button class="voice-toggle hidden" type="button" aria-label="Звук игры"></button><button id="quit" onclick="quitGame()">Сдаться</button></div><div id="result" class="hidden"></div>
+<section id="social" class="hidden" aria-label="Общение с соперником">
+  <div class="socialRow">
+    <button id="alarm" aria-label="Предложить перерыв">⏰</button>
+    <div id="socialText" role="status">Перерыв и реакции</div>
+    <button id="faces" aria-label="Реакции" aria-expanded="false" onclick="toggleFaces()">😏</button>
+  </div>
+  <div id="offerRow" class="socialRow hidden">
+    <span id="offerLabel"></span>
+    <button id="yes">Да</button>
+    <button id="no" onclick="breakCommand('dismiss')">Нет</button>
+  </div>
+  <div id="faceList" class="hidden"></div>
+  <div id="bubble" role="status" class="hidden"></div>
+</section>
+<dialog id="breakDialog" aria-labelledby="breakTitle">
+  <form id="breakForm">
+    <h3 id="breakTitle">⏰ Предложить перерыв</h3>
+    <div class="socialRow">
+      <label>Минуты<input id="mins" type="number" inputmode="numeric" min="0" max="60" required value="5"></label>
+      <label>Секунды<input id="secs" type="number" inputmode="numeric" min="0" max="59" required value="0"></label>
+    </div>
+    <p>До 60 минут. Пока соперник не согласится, часы идут.</p>
+    <div class="socialRow">
+      <button type="button" onclick="el('breakDialog').close()">Отмена</button>
+      <button class="agree">Предложить</button>
+    </div>
+  </form>
+</dialog>
+    <div class="hud-bar" id="hud-top"></div>
+    <div class="log-box">
+      <span id="game-log" style="flex:1; padding-right:6px;">Матч начался!</span>
+      <span id="turn-indicator" class="turn-pill turn-my">Твой ход</span>
+    </div>
+    <div class="board-wrap" id="board"></div>
+    <div class="hud-bar" id="hud-bottom"></div>
+    <div class="card skills-panel" id="controls-panel" style="padding:8px;"></div>
+    <section id="lab" class="hidden">
+      <div id="labMeter" aria-live="polite"></div>
+      <div class="labRow">
+        <button class="btn" id="toolsToggle" aria-expanded="false" aria-controls="labTools" onclick="toggleTools()">☷ Полигон</button>
+        <button class="btn btn-green" id="advance" onclick="advanceLab()">Следующий ход →</button>
+      </div>
+      <div id="labNotice" role="status"></div>
+      <div id="labTools" class="card hidden">
+        <label><input type="checkbox" id="turns" onchange="setLabTurns(this.checked)">По очереди за обе стороны</label>
+        <div class="labRow">
+          <select id="spawnType" aria-label="Кого поставить" onchange="labOptions()">
+            <option value="hero">Герой противника</option><option value="b">Фигура чёрных</option>
+            <option value="w">Фигура белых</option><option value="dummy">Манекен</option>
+          </select>
+          <select id="spawnUnit" aria-label="Выбор героя или фигуры"></select>
+        </div>
+        <div class="labRow">
+          <button class="btn btn-green" onclick="prepareLab(false)">Поставить</button>
+          <button class="btn" onclick="prepareLab(true)">Убрать с доски</button>
+          <button class="btn" onclick="labRefresh('mana')">Полная мана</button>
+          <button class="btn" onclick="labRefresh('cd')">Сбросить КД</button>
+          <button class="btn" onclick="labRefresh('damage')">Обнулить урон</button>
+          <button class="btn" onclick="resetLab()">Сначала</button>
+        </div>
+        <button class="btn" onclick="startLab()">Сменить героя</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<dialog id="roomSettings" aria-labelledby="roomHeading" style="background:#151b25;color:#fff;border:1px solid #485366;border-radius:16px;width:min(90vw,360px)">
+  <form onsubmit="event.preventDefault();createRoom()" style="display:grid;gap:12px">
+    <strong id="roomHeading"></strong>
+    <label for="roomTime" id="roomUnit"></label>
+    <input required type="number" step="1" inputmode="numeric" id="roomTime" style="width:100%;font-size:18px">
+    <small>Только для этой комнаты. Друг получит те же настройки при входе.</small>
+    <button class="btn btn-primary" type="submit">Создать комнату</button>
+    <button class="btn" type="button" onclick="el('roomSettings').close()">Отмена</button>
+  </form>
+</dialog>
+<dialog id="heroBook" aria-labelledby="bookTitle">
+  <header><h2 id="bookTitle">Персонажи</h2><button autofocus onclick="el('heroBook').close()">Закрыть ×</button></header>
+  <nav id="bookRoster" aria-label="Выбор персонажа"></nav>
+  <div id="bookPage" tabindex="0" aria-live="polite"></div>
+</dialog>
+<dialog id="spellDialog" aria-labelledby="spellTitle">
+  <header><h2 id="spellTitle">Invoker · <span id="spellCount" aria-live="polite"></span></h2><button id="spellPreset">Готовый набор</button></header>
+  <p>Выбери ровно 4 заклинания на всю партию. Первые два сразу появятся на панели.</p>
+  <div id="spellOptions"></div>
+  <footer><button class="btn" onclick="el('spellDialog').close()">Назад</button><button class="btn btn-primary" id="spellConfirm">Подтвердить</button></footer>
+</dialog>
+<script>
+function telegramReady(){
+  const app=window.Telegram?.WebApp;
+  if(app){app.ready();app.expand()}
+  refreshBotLink();
+}
+
+// ==========================================
+// АВТО-ПОИСК ПАПКИ С КАРТИНКАМИ НА GITHUB
+// ==========================================
+let ASSET_PREFIX = "assets/";
+(function detectAssetFolder() {
+  const testImg = new Image();
+  testImg.onload = () => { ASSET_PREFIX = "assets/"; applyStaticAssets(); };
+  testImg.onerror = () => {
+    const testRoot = new Image();
+    testRoot.onload = () => { ASSET_PREFIX = ""; applyStaticAssets(); };
+    testRoot.src = "invoker.webp";
+  };
+  testImg.src = "assets/invoker.webp";
+})();
+
+function assetUrl(filename) {
+  return ASSET_PREFIX + encodeURI(filename);
+}
+
+// One audio channel per device. Load only the selected line after a user gesture.
+const voices=(()=>{
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  const buttons=document.querySelectorAll('.voice-toggle');
+  const clips=new Map(), previous=new Map();
+  let enabled=true,ctx,gain,current,request=0,quietUntil=0;
+  try{enabled=localStorage.getItem('dc.voices')!=='off'}catch{}
+  function unlock(){
+    if(!enabled||!clips.size)return;
+    try{
+      if(!ctx){
+        ctx=new Audio();
+        gain=ctx.createGain();
+        gain.gain.value=.65;
+        gain.connect(ctx.destination);
+      }
+      if(ctx.state!=='running')ctx.resume().catch(()=>{});
+    }catch{}
+  }
+  function stop(){
+    request++;
+    current?.stop();
+    current=null;
+    quietUntil=0;
+  }
+  function updateButtons(){
+    for(const button of buttons){
+      button.classList.remove('hidden');
+      button.setAttribute('aria-pressed',String(enabled));
+      button.textContent=enabled?'🔊':'🔇';
+      button.title=enabled?'Выключить звук игры':'Включить звук игры';
+    }
+  }
+  function toggle(){
+    enabled=!enabled;
+    try{localStorage.setItem('dc.voices',enabled?'on':'off')}catch{}
+    if(enabled)unlock();else stop();
+    updateButtons();
+  }
+  if(Audio && location.protocol!=='file:'){
+    fetch('assets/voices.json').then(r=>r.ok?r.json():[]).then(files=>{
+      for(const file of files){
+        const [hero,event]=file.split('-');
+        const key=hero+'-'+event;
+        if(!clips.has(key))clips.set(key,[]);
+        clips.get(key).push(file);
+      }
+      if(!clips.size)return;
+      for(const button of buttons)button.onclick=toggle;
+      updateButtons();
+      for(const event of ['click','keydown','touchend'])document.addEventListener(event,unlock,true);
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+    }).catch(()=>{});
+  }
+  async function play({hero,event,fallback}={}){
+    if(!hero||!enabled||!ctx||document.hidden)return;
+    const prefix=hero.toLowerCase()+'-';
+    const options=clips.get(prefix+event)||clips.get(prefix+fallback);
+    if(!options)return;
+    const now=performance.now();
+    const routine=['move','attack','invoke'].includes(event);
+    if(routine && (current||now<quietUntil))return;
+    const pool=options.length>1?options.filter(f=>f!==previous.get(options)):options;
+    const file=pool[Math.floor(Math.random()*pool.length)];
+    const id=++request;
+    quietUntil=now+(routine?4000:1500);
+    try{
+      const response=await fetch('assets/voices/'+file);
+      if(!response.ok||id!==request)return;
+      const audio=await ctx.decodeAudioData(await response.arrayBuffer());
+      if(id!==request||ctx.state!=='running'||performance.now()-now>2500)return;
+      current?.stop();
+      const source=ctx.createBufferSource();
+      source.buffer=audio;
+      source.connect(gain);
+      source.onended=()=>{if(current===source)current=null};
+      source.start();
+      current=source;
+      previous.set(options,file);
+    }catch{} // Missing or unsupported files never interrupt a match.
+  }
+  return {play,stop,cue:event=>play({hero:'ui',event})};
+})();
+
+// Подписи для игры без локальной папки с графикой.
+document.addEventListener?.('error', event => {
+  const img = event.target;
+  if (img.tagName !== 'IMG' || img.src.startsWith('data:')) return;
+  const name = decodeURIComponent(img.src.split('/').pop());
+  const label = Object.keys(FILES).find(k => FILES[k] === name) || '♚';
+  const size = label.length > 3 ? 15 : 26;
+  const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72"><rect width="72" height="72" rx="12" fill="#222b3c"/><text x="36" y="45" text-anchor="middle" fill="#ffdb9a" font-family="sans-serif" font-weight="bold" font-size="'+size+'">'+label+'</text></svg>';
+  img.onerror = null;
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(icon);
+}, true);
+
+const skinCatalog={
+  skin_invoker_herobrine:{hero:'INV',name:'Invoker · Herobrine',file:'skin_invoker_herobrine.jpg'},
+  skin_sf_1:{hero:'SF',name:'Shadow Fiend',file:'skin_shadow_fiend_rare.webp'},
+  skin_sf_2:{hero:'SF',name:'Shadow Fiend',file:'skin_shadow_fiend_rare.webp'}
+};
+const rarityLabels={common:'Обычный',unique:'Уникальный'};
+const itemStyles={
+  skin_sf_1:{rarity:'unique',frame:'dev-gold'},
+  skin_sf_2:{rarity:'unique',frame:'dev-red'},
+  pin_pososisticker:{rarity:'unique',frame:'dev-gold'},
+  pin_stickeranime:{rarity:'unique',frame:'dev-red'}
+};
+const commonStyle={rarity:'common',frame:''};
+function itemStyle(item){
+  return itemStyles[item] || commonStyle;
+}
+let equippedSkins={}, savingSkin=false;
+function heroSkin(p){
+  if(mode==='online')return p.skin;
+  if(mode==='hotseat'||p.color===mySide)return equippedSkins[p.heroKey];
+}
+function heroPortrait(p){
+  return skinCatalog[heroSkin(p)]?.file || HERO_BASE[p.heroKey].file;
+}
+function applyStaticAssets() {
+  document.querySelectorAll("img[data-asset]").forEach(img => {
+    const item=equippedSkins[img.dataset.hero];
+    img.src=assetUrl(skinCatalog[item]?.file || img.dataset.asset);
+    if(img.dataset.hero)img.className=itemStyle(item).frame;
+  });
+}
+applyStaticAssets();
+
+// ==========================================
+// БАЛАНС И КОНФИГУРАЦИЯ ГЕРОЕВ
+// ==========================================
+const FILES = {
+  HW: "hoodwink.png",
+  AM: "antimage.png",
+  RUB: "rubick.png",
+  SB: "spirit_breaker.png",
+  PUDGE: "pudge.png",
+  LS: "life_stealer.png",
+  INV: "invoker.webp",
+  SF: "sf_icon.webp",
+  WK: "skeleton_king (1).png",
+  Q: "invoker_quas.png",
+  W: "invoker_wex.png",
+  E: "invoker_exort.png",
+  SS: "invoker_sun_strike.png",
+  METEOR: "invoker_chaos_meteor.png",
+  TORNADO: "invoker_wex.png",
+  GW: "invoker_ghost_walk.png",
+  CS: "invoker_cold_snap.png",
+  RAZE: "nevermore_shadowraze1.png",
+  REQUIEM: "nevermore_requiem.png",
+  BLAST: "skeleton_king_hellfire_blast.png",
+  REBIRTH: "skeleton_king_reincarnation.png"
+};
+
+const TURBO_HEROES = ['SF','WK','LS','PUDGE'];
+const HERO_BASE = {
+  RUB: {name:"Rubick", hp:650, mana:350, regen:35, atk:180, file:FILES.RUB},
+  SB: {name:"Spirit Breaker", hp:600, mana:200, regen:30, atk:250, file:FILES.SB},
+  HW: {name:"Hoodwink", hp:750, mana:325, regen:30, atk:180, file:FILES.HW},
+  AM: {name:"Anti-Mage", hp:750, mana:220, regen:25, atk:210, file:FILES.AM},
+  PUDGE: {name:"Pudge", hp:900, mana:250, regen:30, atk:240, file:FILES.PUDGE},
+  LS: {name:"Lifestealer", hp:740, mana:255, regen:25, atk:350, file:FILES.LS},
+  INV: { name: "Invoker", hp: 900, mana: 350, regen: 40, atk: 180, file: FILES.INV },
+  SF:  { name: "Shadow Fiend", hp: 1000, mana: 300, regen: 30, atk: 280, file: FILES.SF },
+  WK:  { name: "Wraith King", hp: 800, mana: 250, regen: 30, atk: 205, file: FILES.WK }
+};
+const REBIRTH_HP=[300,150,50];
+
+const PIECE_STATS = {
+  D: {hp:1, atk:0, w:'🎯', b:'🎯'},
+  P: { hp: 100, atk: 200, w: "♙", b: "♟" },
+  N: { hp: 200, atk: 300, w: "♘", b: "♞" },
+  B: { hp: 200, atk: 300, w: "♗", b: "♝" },
+  R: { hp: 300, atk: 350, w: "♖", b: "♜" },
+  Q: { hp: 400, atk: 500, w: "♕", b: "♛" }
+};
+
+// Mana Break grants permanent attack but only restores current mana.
+const FARM_BONUS = {P:30, N:40, B:40, R:55, Q:70};
+const COUNTER_CHARGE = 6;
+const DOUBLE_HEAL = 50;
+const RANKED_MINUTES = 20;
+const REQUIEM_CD = 3;
+const LS_HEAL_PERCENT = 10;
+const SHOT_BASE = 180;
+const SHOT_GAIN = 50;
+const SHOT_MAX = 450;
+const HERO_SKILLS = {
+  RUB: [
+    {id:'TELE', name:'Telekinesis', icon:'rubick_telekinesis', mana:110, cd:3, target:true, info:'Подъём и бросок на 1–2 клетки от Rubick по прямой или диагонали. Цели 150 урона. Стан только по прямой рядом с Rubick.'},
+    {id:'STEAL', name:'Spell Steal', icon:'rubick_spell_steal', mana:50, cd:0, ultimate:true, info:'Копирует последнее умение врага, заменяя прежнюю копию. Тратит ход.'}
+  ],
+  SB: [
+    {id:'CHARGE',name:'Charge of Darkness',icon:'spirit_breaker_charge_of_darkness',mana:125,cd:4,target:true,info:'Рывок до первой фигуры. Врагу 150 урона и стан на ход. Толчок на клетку. Если мешает фигура, она тоже оглушается.'},
+    {id:'BASH',name:'Greater Bash',icon:'spirit_breaker_greater_bash',mana:75,cd:2,target:true,info:'80 урона соседнему врагу, толчок на 2 клетки и оглушение на 1 ход.'}
+  ],
+  HW: [
+    {id:'SCURRY', name:'Scurry', icon:'hoodwink_scurry', mana:115, cd:4, info:'Шаг до 2 клеток на 2 хода. Без регена маны 3 хода. Ход сохраняется.'},
+    {id:'AIM', name:'Sharpshooter', icon:'hoodwink_sharpshooter', mana:125, cd:2, info:'Заряд без траты хода. 180 урона, +50 за ход. КД после выстрела.'},
+    {id:'SHOOT', target:true, mana:0}
+  ],
+  AM: [
+    {id:'MANA_BREAK', name:'Mana Break', icon:'antimage_mana_break', mana:55, cd:0, target:true, info:'Добивание рядом. +30–70 атаки (дух 0). Возврат 30 MP за пешку, 35 за остальных. Два подряд дают до 50 HP.'},
+    {id:'BLINK', name:'Blink', icon:'antimage_blink', mana:60, cd:3, target:true, info:'Прыжок на 2 клетки по прямой или диагонали через препятствия.'},
+    {id:'COUNTER', name:'Counterspell', icon:'antimage_counterspell', mana:80, cd:4, info:'Скрыто отрази первый удар. Через 6 своих ходов без щита и лечения получишь ещё и защиту от стана. Ход сохраняется.'},
+    {id:'RECOVER', name:'Вернуть HP', icon:'antimage_counterspell', mana:80, cd:4, info:'Общий КД со щитом: 4 хода. Верни 50% последнего урона. Ход сохраняется.'}
+  ],
+  LS: [
+    {id:'INFEST', name:'Infest', icon:'life_stealer_infest', mana:100, cd:4, target:true, info:'Своя или вражеская фигура в радиусе 2. Вход без траты хода. Внутри нельзя атаковать. За задержку во враге −247 HP.'},
+    {id:'RAGE', name:'Rage', icon:'life_stealer_rage', mana:120, cd:4, info:'Без траты хода. На 2 хода — шаг и атака до 2 клеток, +30% урона. Без регена маны 3 хода.'}
+  ],
+  PUDGE: [
+    {id:'HOOK', name:'Meat Hook', icon:'pudge_meat_hook', mana:75, cd:2, target:true, info:'Тянет по прямой или диагонали до 3 клеток. 80 урона и стан на 1 ход.'},
+    {id:'ROT', name:'Rot', icon:'pudge_rot', mana:90, cd:3, info:'Ход сохраняется. 60 урона соседним врагам в конце этого и следующего хода.'},
+    {id:'DISMEMBER', name:'Dismember', icon:'pudge_dismember', mana:125, cd:5, target:true, ultimate:true, info:'Притягивает одного врага в радиусе 2 клеток и сразу наносит 250 урона.'}
+  ]
+};
+const INVOKER_RECIPES = {
+  "EEE": { id: "SS", name: "Sun Strike", mana: 110, cd: 3, file: FILES.SS },
+  "EEW": { id: "METEOR", name: "Chaos Meteor", mana: 140, cd: 3, file: FILES.METEOR },
+  "QWW": { id: "TORNADO", name: "Tornado", mana: 120, cd: 4, file: FILES.TORNADO },
+  "QQW": { id: "GW", name: "Ghost Walk", mana: 100, cd: 3, file: FILES.GW },
+  "QQQ": { id: "CS", name: "Cold Snap", mana: 90, cd: 2, file: FILES.CS },
+  "EWW": { id: "ALACRITY", name: "Alacrity", mana: 100, cd: 3, file: FILES.E },
+  "EEQ": { id: "FORGE", name: "Forge Spirit", mana: 125, cd: 4, file: FILES.E },
+  "EQQ": { id: "ICEWALL", name: "Ice Wall", mana: 100, cd: 4, file: FILES.CS }
+};
+
+const DEFAULT_SPELLS=['SS','METEOR','TORNADO','GW'];
+function validSpells(ids){
+  return Array.isArray(ids) && ids.length===DEFAULT_SPELLS.length && new Set(ids).size===ids.length &&
+    ids.every(id=>Object.values(INVOKER_RECIPES).some(sp=>sp.id===id));
+}
+
+const FILE_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
+function cellName(r, c) {
+  return FILE_LETTERS[c] + (8 - r);
+}
+
+// Состояние партии
+let mode = "online";
+let mySide = "w";
+let roomCode = "";
+let picks = { w: null, b: null };
+let paired=false;
+let loadouts={};
+
+let state = null;
+let selected = null;
+let castSkill = null;
+let liftedCell = null;
+let amHelpOpen = false;
+let invokerHelpOpen = false;
+let actionLock = false;
+let pendingActionId = null;
+let actionSequence = 0;
+let lastProcessedActionId = null;
+let boardAnimation = null;
+let boardAnimationTimer = null;
+let iceWallDirection = "forward";
+
+function triggerBoardAnimation(animation, shouldRender = true) {
+  boardAnimation = animation ? { ...animation, createdAt: Date.now() } : null;
+  if (boardAnimationTimer) clearTimeout(boardAnimationTimer);
+  if (!boardAnimation) return;
+  const activeAnimation = boardAnimation;
+  boardAnimationTimer = setTimeout(() => {
+    if (boardAnimation === activeAnimation) {
+      boardAnimation = null;
+      if (state && document.getElementById("screen-game") && !document.getElementById("screen-game").classList.contains("hidden")) renderAll();
+    }
+  }, 1050);
+  if (shouldRender && state) renderAll();
+}
+
+let socket, connected=false, retry=1000, ranked=false, queued=false, verified=false;
+const endpoint='';
+function statusLine(t){
+ el('lobby-status').textContent=t;
+ el('conn-status').textContent=t;
+ if(state&&mode==='online')bubble(t);
+}
+function sendNetMsg(m){
+ if(!connected||socket.readyState!==1){statusLine('Нет связи с сервером');return false}
+ socket.send(JSON.stringify(m));return true;
+}
+// The server authorizes every request. Keep completed journals out of local storage.
+let statsPending=false,statsTarget=null
+function statsAccess(enabled){
+ el('matchStats').classList.toggle('hidden',!enabled)
+ if(enabled)return
+ el('matchStats').open=false
+ for(const id of ['statsStatus','statsSummary','statsMatches','statsVersion','statsPatchNote'])el(id).replaceChildren()
+ for(const id of ['statsMode','statsVersion'])el(id).disabled=false
+ statsPending=false;statsTarget=null
+}
+function fetchStats(page=0,game=null,target=null){
+ if(statsPending||!el('matchStats').open||el('matchStats').classList.contains('hidden'))return
+ statsTarget=target
+ statsPending=sendNetMsg({type:'STATS',mode:el('statsMode').value,version:el('statsVersion').value,page,game})
+ if(statsPending){
+   el('statsStatus').textContent='Загрузка…'
+   for(const id of ['statsMode','statsVersion'])el(id).disabled=true
+ }
+}
+function statsTable(box,head,rows){
+ const table=document.createElement('table')
+ for(const [i,row] of [head,...rows].entries()){
+   const tr=table.insertRow()
+   for(const text of row){
+     const cell=document.createElement(i?'td':'th')
+     cell.textContent=text;tr.append(cell)
+   }
+ }
+ box.append(table)
+}
+function statsJournal(j){
+ if(!j)return 'Партия не найдена'
+ const labels={ORB:'Сфера',INVOKE:'Invoke',TIMEOUT:'Время хода вышло',EXIT:'Выход',AIM:'Заряд',SHOOT:'Выстрел',RAZE:'Shadowraze',BLAST:'Wraithfire Blast',REQUIEM:'Requiem'}
+ for(const skill of [...Object.values(HERO_SKILLS).flat(),...Object.values(INVOKER_RECIPES)])if(skill.name)labels[skill.id]=skill.name
+ const lines=[]
+ if(j.ban)lines.push('Бан — '+HERO_BASE[j.ban].name)
+ for(const spells of Object.values(j.spells||{}))lines.push('Invoker · '+spells.map(id=>labels[id]).join(', '))
+ j.moves.forEach(([side,id,a,b,c,d],i)=>{
+   const action=id==='MOVE'?cellName(a,b)+' → '+cellName(c,d):(labels[id]||id)+' '+(b!=null?cellName(a,b):a??'')
+   lines.push((i+1)+'. '+(side==='w'?'Белые':'Чёрные')+' · '+action)
+ })
+ if(j.truncated)lines.push('Журнал ограничен 2048 действиями')
+ lines.push(({quit:'Сдача',clock:'Время истекло',disconnect:'Отключение',combat:'Победа в бою'})[j.reason]||'Завершено')
+ return lines.join('\n')
+}
+function showStats(m){
+ if(el('matchStats').classList.contains('hidden'))return
+ statsPending=false
+ for(const id of ['statsMode','statsVersion'])el(id).disabled=false
+ el('statsStatus').textContent=m.failed||m.busy?'Попробуй обновить ещё раз.':''
+ if(m.failed||m.busy)return
+ if(m.game){
+   if(statsTarget)statsTarget.textContent=statsJournal(m.journal)
+   statsTarget=null;return
+ }
+ el('statsVersion').replaceChildren(...m.versions.map((v,i)=>new Option(m.labels?.[v]||'Версия №'+(i+1),v)))
+ el('statsVersion').value=m.version
+ el('statsPatchNote').textContent=m.description||''
+ const hero=k=>HERO_BASE[k]?.name||k
+ const percent=(n,t)=>(100*n/t).toFixed(1)+'%'
+ const box=el('statsSummary')
+ if(m.summary){
+   box.replaceChildren()
+   const totals=new Map(),pairs=new Map()
+   let games=0,whites=0
+   for(const {white,black,total,wins} of m.summary){
+     games+=total;whites+=wins
+     for(const [key,n] of [[white,wins],[black,total-wins]]){
+       const x=totals.get(key)||{n:0,w:0}
+       x.n+=total;x.w+=n;totals.set(key,x)
+     }
+     const [a,b]=[white,black].sort(),key=a+'-'+b
+     const x=pairs.get(key)||{a,b,n:0,w:0}
+     x.n+=total;x.w+=a===white?wins:total-wins;pairs.set(key,x)
+   }
+   if(!games){box.textContent='Завершённых партий пока нет.'}
+   else{
+     box.textContent='Матчей — '+games+' · Победы белых '+percent(whites,games)
+     statsTable(box,['Герой','Игр','Побед','Винрейт'],[...totals].sort((a,b)=>b[1].w/b[1].n-a[1].w/a[1].n).map(([key,x])=>[hero(key),x.n,x.w,percent(x.w,x.n)]))
+     const title=document.createElement('h3');title.textContent='Личные встречи';box.append(title)
+     statsTable(box,['Пара героев','Счёт','Игр'],[...pairs.values()].map(x=>[hero(x.a)+' / '+hero(x.b),x.w+' : '+(x.n-x.w),x.n]))
+   }
+ }
+ const list=el('statsMatches');list.replaceChildren()
+ if(m.list.length){
+   const title=document.createElement('h3');title.textContent='Партии · нажми для просмотра ходов';list.append(title)
+ }
+ function button(root,text,fn){
+   const b=document.createElement('button');b.className='btn';b.textContent=text;b.onclick=fn;root.append(b)
+ }
+ for(const g of m.list){
+   const log=document.createElement('pre');log.hidden=true
+   button(list,new Date(g.played).toLocaleString('ru-RU')+' · '+formats[g.mode].name+(g.rated?' · MMR':'')+'\n○ '+hero(g.white)+' — ● '+hero(g.black)+' · '+(g.won?'1 : 0':'0 : 1'),()=>{
+     if(statsPending)return
+     log.hidden=!log.hidden
+     if(!log.hidden&&!log.textContent)fetchStats(0,g.id,log)
+   })
+   list.append(log)
+ }
+ const nav=document.createElement('div');nav.className='row';list.append(nav)
+ if(m.page)button(nav,'← Новее',()=>fetchStats(m.page-1))
+ if(m.more)button(nav,'Старее →',()=>fetchStats(m.page+1))
+}
+function roomTimeLabel(m){
+ return m.format==='R'?m.seconds/60+' мин каждому':m.seconds+' с на ход';
+}
+function openRoomSettings(){
+ const rankedMode=format==='R',input=el('roomTime');
+ el('roomHeading').textContent='Комната · '+formats[format].name;
+ el('roomUnit').textContent=rankedMode?'Минут каждому (1–60)':'Секунд на ход (5–300)';
+ input.min=rankedMode?1:5;
+ input.max=rankedMode?60:300;
+ input.value=rankedMode?RANKED_MINUTES:format==='T'?15:30;
+ el('roomSettings').showModal();
+}
+function createRoom(){
+ const seconds=el('roomTime').valueAsNumber*(format==='R'?60:1);
+ el('roomSettings').close();
+ sendNetMsg({type:'CREATE',format,seconds});
+}
+function joinRoom(){sendNetMsg({type:'JOIN',code:el('join-code-input').value.trim().toUpperCase()})}
+function leaveRoom(){if(mode==='online')sendNetMsg({type:'LEAVE'});else returnToLobby()}
+function findGame(){sendNetMsg({type:queued?'LEAVE':'QUEUE'})}
+let leader=true,wearFrame=true;
+try{wearFrame=localStorage.getItem('dc.demo.frame')!=='false'}catch{}
+function recordRow(box,label,value){
+ const row=document.createElement('div'), title=document.createElement('span'), score=document.createElement('strong');
+ row.className='record';
+ title.textContent=label;score.textContent=value;
+ if(/Победа|Поражение/.test(value))score.style.color=value.includes('Победа')?'#79efbf':'#ff9997';
+ row.append(title,score);box.append(row);
+ return row;
+}
+function renderRecords(m){
+ const recent=el('recent'),top=el('leaders'),seen=new Set(m.friends.map(f=>f.ref));
+ recent.replaceChildren();top.replaceChildren();
+ for(const g of m.history){
+   const row=recordRow(recent,g.name,(g.won?'Победа':'Поражение')+(g.rated?(g.won?' +25':' −25'):''));
+   const meta=document.createElement('small');
+   meta.textContent=new Date(g.played).toLocaleDateString('ru-RU')+' · '+formats[g.mode].name;
+   row.append(meta);
+   if(!seen.has(g.opponent)){
+     seen.add(g.opponent);
+     const add=document.createElement('button');
+     add.textContent='+ В друзья';
+     add.onclick=()=>sendNetMsg({type:'ADD',ref:g.id});
+     row.append(add);
+   }
+ }
+ m.top.forEach((p,i)=>recordRow(top,(i+1)+'   '+p.name,p.mmr+' MMR'));
+ if(!m.history.length)recent.textContent='Пока нет партий';
+ if(!m.top.length)top.textContent='Пока нет рейтинговых партий';
+}
+function chessIcon(type){
+ const path={
+  P:'M9 33Q10 27 15 24L16 20C6 13 13 4 20 4S34 13 24 20L25 24Q30 27 31 33Z',
+  R:'M9 33L13 16L8 13V5H14V10H17V5H23V10H26V5H32V13L27 16L31 33Z M13 16H27',
+  N:'M8 33Q10 27 21 18L13 20L8 24L4 18L14 7L13 3L21 6Q34 7 32 33Z M15 12H17',
+  B:'M8 33Q10 28 16 26L16 23Q5 16 20 3L25 9L19 17L27 11Q33 18 24 23V26Q30 28 32 33Z M16 24H24',
+  Q:'M10 33L4 10L13 18L12 6L18 16L20 3L23 16L29 6L27 18L36 10L30 33Z M10 26H30'
+ }[type];
+ return '<svg viewBox="0 0 40 40" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+' M8 32H32L35 37H5Z"/></svg>';
+}
+const runes={
+ AIM:['◎','#ffda65'],SHOOT:['✴','#ffd572'],SCURRY:['»','#bcff79'],BLINK:['◇','#bd9cff'],
+ COUNTER:['⬡','#9bafff'],RECOVER:['+','#78ffb4'],MANA_BREAK:['ϟ','#b197ff'],
+ INFEST:['◉','#f57b6b'],EXIT:['✷','#ff9273'],RAGE:['✸','#ff614f'],ROT:['☣︎','#ceff55'],
+ HOOK:['⚓︎','#ffb46e'],DISMEMBER:['✕','#ff5050'],TELE:['↑','#baff63'],STEAL:['✧','#72ff99'],
+ CHARGE:['»','#79edff'],BASH:['✴','#99cbff'],BLAST:['✦','#77ffa4'],REBIRTH:['↑','#78ffa3'],
+ REQUIEM:['☠︎','#ff6854'],RAZE:['✹','#ff9260'],CS:['❄︎','#9fefff'],ICEWALL:['❄︎','#cbffff'],
+ FORGE:['♨︎','#ffa154'],ALACRITY:['ϟ','#e2a4ff'],GW:['◌','#bdefff'],ORB:['●','#ffa2fc'],
+ INVOKE:['✧','#ecd09f'],SS:['☀︎','#ffe089'],TORNADO:['≋','#aeeaff'],METEOR:['✹','#ff8838'],ATTACK:['✦','#fff2c4']
+};
+function paintSkill(cell,r,c,flip,board,hit,a=boardAnimation){
+ for(const fx of a.extra||[]){
+   if(fx.cells.some(p=>p.r===r&&p.c===c))paintSkill(cell,r,c,flip,board,true,{...fx,createdAt:a.createdAt+360});
+ }
+ const elapsed=Date.now()-a.createdAt;
+ const lunge=a.skill==='ATTACK'||a.skill==='MANA_BREAK';
+ const unit=board.clientWidth/8*(flip?-1:1);
+ if(lunge && a.from?.r===r && a.from.c===c && elapsed<540){
+   const dx=a.cells[0].c-c,dy=a.cells[0].r-r;
+   const scale=unit*(1-.46/Math.hypot(dx,dy));
+   cell.classList.add('lunge');
+   cell.style.setProperty('--dx',dx*scale+'px');
+   cell.style.setProperty('--dy',dy*scale+'px');
+   cell.style.setProperty('--elapsed',-elapsed+'ms');
+ }
+ if(!hit)return;
+ const key=a.reborn?'REBIRTH':a.skill;
+ const [glyph,color]=runes[key]||['✧','#fff'];
+ const fx=document.createElement('i');
+ fx.className='rune';
+ fx.textContent=glyph;fx.style.color=color;
+ const delay=(lunge?215:Math.min(300,55*a.cells.findIndex(p=>p.r===r&&p.c===c)))-elapsed;
+ cell.style.setProperty('--impact',delay+'ms');
+ fx.style.animationDelay=delay+'ms';
+ if(a.origin && ['SHOOT','BLAST','BLINK'].includes(key)){
+   fx.style.setProperty('--sx',(a.origin.c-c)*unit+'px');
+   fx.style.setProperty('--sy',(a.origin.r-r)*unit+'px');
+   fx.style.animationName='bolt';
+ }else if(['RECOVER','REBIRTH','TELE','RAZE','ROT','EXIT','REQUIEM'].includes(key))fx.style.animationName='riseRune';
+ else if(['COUNTER','AIM','TORNADO','INVOKE','STEAL','INFEST','GW'].includes(key))fx.style.animationName='spiral';
+ cell.append(fx);
+}
+
+function contactList(target,items,label,type){
+ const box=el(target);box.replaceChildren()
+ for(const item of items){
+   const button=document.createElement('button')
+   button.className='btn'
+   button.textContent=label+item.name
+   button.onclick=()=>sendNetMsg({type,ref:item.ref||item.id})
+   box.append(button)
+ }
+}
+let contacts=[], retryTimer, probeTimer, loginTimer, connectionBlocked=false
+function returnToLobby(){
+ voices.stop()
+ triggerBoardAnimation(null)
+ clearTimeout(bubbleTimer)
+ toggleFaces(false)
+ el('breakDialog').close()
+ el('spellDialog').close();loadouts={};
+ mode='online';mySide='w';roomCode='';paired=false;picks={w:null,b:null};ban=null
+ state=selected=castSkill=labPlacement=null
+ actionLock=queued=ranked=saved=thinking=amHelpOpen=invokerHelpOpen=false
+ pauseUntil=lastPauseSync=0
+ for(const id of ['screen-game','screen-pick','room-share-area','result','bubble','lab','labTools','skip'])el(id).classList.add('hidden')
+ el('board').replaceChildren()
+ el('board').classList.remove('placing')
+ el('controls-panel').replaceChildren()
+ el('quit').classList.remove('hidden')
+ el('quit').textContent='Сдаться'
+ el('quit').onclick=quitGame
+ el('queue').textContent='Найти соперника · ±25 MMR'
+ el('join-code-input').value=''
+ el('pick-status').textContent=''
+ for(const card of document.querySelectorAll('.hero-card')){
+   card.classList.remove('picked');card.removeAttribute('aria-disabled')
+ }
+ lockLobby(false);choose(format);showProfile()
+ el('screen-lobby').classList.remove('hidden')
+ window.scrollTo(0,0)
+ if(connected)statusLine(verified?'Telegram подключён':'Для рейтинга открой игру в Telegram')
+ else if(!connectionBlocked)connect()
+}
+function liveMatch(){
+ return mode==='online' && state && !state.winner && roomCode
+}
+function probeMatch(force=false){
+ if(document.hidden||connectionBlocked||probeTimer||!connected)return
+ const ping={type:'PING'}
+ if(liveMatch())Object.assign(ping,{code:roomCode,side:mySide,turn:state.turn,
+   revision:state.revision,paused:state.paused,force:force||actionLock})
+ if(!sendNetMsg(ping))return
+ probeTimer=setTimeout(expireConnection,3000)
+}
+// No database access or board transfer while the two views agree.
+setInterval(()=>{if(liveMatch())probeMatch()},4000)
+function resumeConnection(){
+ if(document.hidden||connectionBlocked)return
+ if(!connected)return connect()
+ probeMatch()
+}
+function disconnected(code){
+   statsAccess(false);el('myTelegramId').textContent=''
+   socket=null
+   clearTimeout(loginTimer);clearTimeout(probeTimer);probeTimer=null
+   connected=false
+   if(savingSkin){
+     savingSkin=false
+     el('redeemStatus').textContent='Связь прервалась. Проверь скин после подключения.'
+   }
+   connectionBlocked=code===4001||code===4003
+   if(liveMatch()){actionLock=true;renderAll()}
+   if(code===4001)return statusLine('Игра открыта в другом окне')
+   if(code===4003)return statusLine('Ошибка входа. Открой игру заново через Telegram')
+   statusLine('Восстанавливаем связь…')
+   retryTimer=setTimeout(connect,retry);retry=Math.min(10000,retry*2)
+}
+function expireConnection(){
+ // A dead mobile connection may take much longer to finish a close handshake.
+ const stale=socket
+ stale.onopen=stale.onmessage=stale.onclose=null
+
+ stale.close()
+ disconnected(1006)
+}
+function connect(){
+ if(connectionBlocked || socket)return
+ clearTimeout(retryTimer)
+ if(!endpoint){statusLine('Тестовая версия · Рамка №1 у белых. Снять её можно в инвентаре.');return}
+ let init
+ socket=new WebSocket(endpoint)
+ loginTimer=setTimeout(expireConnection,10000)
+ socket.onopen=()=>{
+   init=telegramLaunch.initData()
+   let key;
+   try{key=localStorage.getItem('dc.key')}catch{}
+   if(!key){
+     key=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')
+     try{localStorage.setItem('dc.key',key)}catch{}
+   }
+   socket.send(JSON.stringify({type:'LOGIN',init,key}))
+ }
+ socket.onclose=e=>disconnected(e.code)
+ socket.onmessage=e=>{
+   const m=JSON.parse(e.data)
+   if(m.type==='PONG'||m.type==='ROOM'){
+     clearTimeout(probeTimer);probeTimer=null
+   }
+   if(m.type==='PONG'){
+     if(m.ended && liveMatch() && roomCode===m.ended){
+       returnToLobby()
+       statusLine('Партия больше не активна. Проверь историю матчей.')
+     }
+     return
+   }
+   if(m.type==='EQUIP_SKIN'){
+     savingSkin=false
+     if(m.ok){
+       equippedSkins[m.hero]=m.item
+       applyStaticAssets()
+     }
+     el('redeemStatus').textContent=m.ok
+       ? HERO_BASE[m.hero].name+(m.item?' · Скин надет':' · Стандартная модель')
+       : m.text
+     renderInventory()
+     return
+   }
+   if(m.type==='REDEEM'){
+     el('redeemStatus').textContent=m.text;
+     return;
+   }
+   if(m.type==='STATS')return showStats(m)
+   if(m.type==='CHAMPION'){leader=m.leader;renderInventory();return}
+   if(m.type==='PROFILE'){
+     leader=m.leader
+     statsAccess(m.stats===true)
+     el('myTelegramId').textContent=m.telegramId?'Мой Telegram ID · '+m.telegramId:''
+     const rejoining=!connected && liveMatch()
+     clearTimeout(loginTimer);connected=true;retry=1000;verified=m.verified
+     el('account').textContent=m.player.name+(verified?' · '+m.player.mmr+' MMR':' · без рейтинга')
+     inventory=m.inventory||[]; equippedSkins=m.equipped||{}
+     applyStaticAssets(); renderInventory(); renderReactionPins(); contacts=m.friends
+     contactList('friends',contacts,'Удалить · ','REMOVE')
+     if(!contacts.length)el('friends').textContent='Добавляй соперников из истории партий.'
+     renderRecords(m)
+     if(!state){
+       if(verified)statusLine('Telegram подключён')
+       else if(init)statusLine('На сервере отключён вход через Telegram. Доступен только гостевой режим.')
+       else if(telegramLaunch.inTelegram)statusLine('Гостевой вход. Telegram не передал данные аккаунта. Закрой игру и нажми «Играть» в чате @mobachessbot.')
+       else statusLine('Для рейтинга открой игру в Telegram')
+     }
+     if(rejoining)probeMatch()
+     if(queued)sendNetMsg({type:'QUEUE'})
+     return
+   }
+   if(mode!=='online')return
+   if(m.type==='INVITE'&&!queued&&!roomCode&&confirm(m.name+' приглашает в игру'+(m.seconds?' · '+formats[m.format].name+' · '+roomTimeLabel(m):'')+'. Войти?'))sendNetMsg({type:'JOIN',code:m.code})
+   if(m.type==='ERROR')return statusLine(m.text)
+   if(m.type==='CANCEL')return returnToLobby()
+   if(m.type==='WAIT'){
+     queued=true;lockLobby(true);el('queue').disabled=false
+     el('queue').textContent='Отменить поиск';return statusLine('Ищем соперника…')
+   }
+   if(m.type==='FACE'){
+     if(m.item)return bubble({item:m.item});
+     return react(mySide==='w'?'b':'w',m.id)
+   }
+   if(m.type!=='ROOM')return
+   el('heroBook').close();
+   el('roomSettings').close();
+   queued=false;lockLobby(false);choose(m.format)
+   if(!m.rated && m.seconds)el('pickMode').textContent+=' · '+roomTimeLabel(m)
+   if(!m.state && m.paired && (!paired || roomCode!==m.code))voices.cue('ready')
+   paired=m.paired;mySide=m.side;roomCode=m.code;picks=m.picks;ban=m.ban;ranked=m.rated
+   el('screen-lobby').classList.add('hidden')
+   if(!m.state){
+     el('screen-pick').classList.remove('hidden')
+     el('room-share-area').classList.remove('hidden')
+     el('display-room-code').textContent=ranked?'Ranked':roomCode
+     el('conn-status').textContent=paired?(picks.b?'90 с на выбор белых':'90 с на выбор чёрных'):'Отправь код другу'
+     contactList('invite',m.paired?[]:contacts,'Пригласить · ','INVITE');draft();applyStaticAssets();return
+   }
+   el('spellDialog').close();
+   if(!state||state.turn!==m.state.turn||actionLock||m.state.paused){selected=null;castSkill=null}
+   state=m.state;actionLock=false;pauseUntil=Date.now()+m.pauseMs;tickStart=performance.now()
+   if(m.voice)voices.play(m.voice)
+   if(m.animation)triggerBoardAnimation(m.animation,false)
+   showGameScreen();renderAll()
+ }
+}
+window.addEventListener('online',resumeConnection)
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden){clearTimeout(probeTimer);probeTimer=null;resumeConnection()}
+})
+window.addEventListener('pageshow',resumeConnection)
+
+function copyRoomCode() {
+  if (navigator.clipboard) navigator.clipboard.writeText(roomCode);
+  const el = document.getElementById("display-room-code");
+  el.innerText = "СКОПИРОВАНО!";
+  setTimeout(() => { el.innerText = roomCode; }, 1000);
+}
+
+let labPlacement=null;
+// Lobby guide. Read stats and spell recipes from the combat definitions.
+const HERO_GUIDE = {
+  RUB: {
+    color:'#a8ed72',desc:'Меняет расстановку фигур и копирует последнее активное умение соперника.',
+    tip:'Для оглушения брось врага прямо перед собой, за спину или сбоку. По диагонали оглушения нет.',
+    rows:[
+      ['Telekinesis','rubick_telekinesis','110 MP · КД 3','Выбери врага и место приземления в зоне Shadowraze — на 1–2 клетки от Rubick по прямой или диагонали без преград. Цели 150 урона. На 1 ход оглушаются только враги на четырёх клетках по сторонам Rubick.'],
+      ['Spell Steal','rubick_spell_steal','50 MP','Тратит ход. Копия в третьем слоте остаётся до следующей кражи. За применение платишь обычную цену. Перезарядка у каждого игрока своя. Противник сохраняет способность. Пассивные умения и сферы не копируются.']
+    ]
+  },
+  SB: {
+    color:'#64defa',desc:'Разбивает строй противника и отбрасывает фигуры. Обе способности завершают ход.',
+    tip:'Целься в двух врагов, стоящих в ряд. Если второй блокирует отталкивание, Charge оглушит обоих.',
+    rows:[
+      ['Charge of Darkness','spirit_breaker_charge_of_darkness','125 MP · КД 4','Рывок до первой фигуры по прямой или диагонали. Враг получает 150 урона и оглушение на ход. Толчок на 1 клетку. Если за врагом стоит фигура, обе остаются на месте и оглушаются. При столкновении с союзником только отталкиваешь его.'],
+      ['Greater Bash','spirit_breaker_greater_bash','75 MP · КД 2','Нанеси соседнему врагу 80 урона, оглуши на ход и отбрось на 2 клетки по прямой или диагонали. Препятствия прерывают толчок.']
+    ]
+  },
+  "PUDGE": {
+    "color": "#ffb980",
+    "desc": "Притягивает врагов к себе. Особенно опасен, если соперник оставил героя без прикрытия.",
+    "tip": "Включи Rot перед хуком. Если враг окажется рядом, в конце хода он получит ещё 60 урона.",
+    "rows": [
+      ["Meat Hook", "pudge_meat_hook", "75 MP · КД 2", "Тянет врага по прямой или диагонали с расстояния до 3 клеток. Наносит 80 урона и оглушает на 1 ход. Линия должна быть свободна."],
+      ["Rot", "pudge_rot", "90 MP · КД 3", "Не тратит ход. В конце этого и следующего твоего хода все соседние враги получают по 60 урона."],
+      ["Dismember", "pudge_dismember", "125 MP · КД 5", "Притягивает одного врага в радиусе 2 клеток и сразу наносит 250 урона. Подходит и для целей вне прямой или диагонали."]
+    ]
+  },
+  "WK": {
+    "color": "#8fe1b1",
+    "desc": "Выдерживает много ударов, оглушает врагов и может вернуться в бой после гибели.",
+    "tip": "Держи 150 маны в запасе. Если потратить её на оглушение, воскрешение не сработает.",
+    "rows": [
+      ["Wraithfire Blast", "skeleton_king_hellfire_blast", "100 MP · КД 3", "Бьёт на 1–3 клетки по прямой или диагонали. Наносит 150 урона и оглушает на 1 ход. Между вами не должно быть преград."],
+      ["Reincarnation", "skeleton_king_reincarnation", "150 MP · КД 6", "До трёх воскрешений за матч. В первый раз вернёшься с 300 HP, во второй со 150 HP, в третий с 50 HP. Для каждого нужны 150 MP и готовая способность. В начале матча она заблокирована."]
+    ]
+  },
+  "SF": {
+    "color": "#ff9487",
+    "desc": "Усиливает атаку за добивания. Может остановить сразу несколько врагов вокруг себя.",
+    "tip": "После первого добивания атака вырастет до 305. Этого уже хватит, чтобы забрать целую ладью одним ударом.",
+    "rows": [
+      ["Shadowraze", "nevermore_shadowraze1", "75 MP · КД 2", "Выбери клетку в 1–2 шагах по прямой или диагонали. Враг на ней получит 270 урона. Преграды перекрывают удар."],
+      ["Requiem of Souls", "nevermore_requiem", "150 MP · КД 3", "Соседние враги получают 150 урона и оглушение на 1 ход. Враги на расстоянии 2 клеток получают 80 урона без оглушения."],
+      ["Сбор душ", null, "Пассивно", "За добивание обычной атакой с занятием клетки получаешь +25 к атаке до конца партии. Предел — 380."]
+    ]
+  },
+  "HW": {
+    "color": "#c7e48b",
+    "desc": "Стреляет через всю доску. Пока Белка готовит выстрел, можно ходить другими фигурами.",
+    "tip": "Движение героя или полученный урон отменяют зарядку. Оглушение сбрасывает накопленный урон до 180.",
+    "rows": [
+      ["Scurry", "hoodwink_scurry", "115 MP · КД 4", "На 2 хода можешь перемещаться до 2 клеток. Дальность атаки не растёт. Ход сохраняется, но мана не восстанавливается 3 хода."],
+      ["Sharpshooter", "hoodwink_sharpshooter", "125 MP · КД 2", "Начни скрытую зарядку без траты хода. Сразу доступно 180 урона. Каждый следующий ход добавляет 50, максимум — 450."],
+      ["Выстрел", null, "Без доплаты", "Нажми «Выстрел» и выбери врага на свободной прямой или диагонали. После выстрела начнётся перезарядка."]
+    ]
+  },
+  "AM": {
+    "color": "#c3a6ff",
+    "desc": "Становится сильнее, добивая фигуры. Перед прыжком проверь, кто сможет ударить в ответ.",
+    "tip": "Начни с коня или слона. У них по 200 HP, так что стартовых 210 атаки хватит для Mana Break.",
+    "rows": [
+      ["Mana Break", "antimage_mana_break", "55 MP · Без КД", "Добей соседнюю фигуру и займи её клетку. Атака растёт на 30–70 до конца партии. За пешку вернётся 30 MP, за остальных — 35 MP. Максимум остаётся 220 MP. Дух даёт 35 MP без атаки. За пару добиваний в два своих хода подряд восстановишь до 50 HP. Затем серия начинается заново."],
+      ["Blink", "antimage_blink", "60 MP · КД 3", "Прыгни ровно на 2 клетки по прямой или диагонали через преграды. Клетка приземления должна быть свободной."],
+      ["Counterspell", "antimage_counterspell", "80 MP · КД 4", "Скрытый щит отражает первый удар. После 6 своих ходов без применения он также защищает от оглушений до начала твоего следующего хода. Вместо щита можно вернуть половину последнего полученного урона. Щит и лечение сохраняют ход, делят КД и сбрасывают накопление."]
+    ]
+  },
+  "LS": {
+    "color": "#ffa47b",
+    "desc": "Сильно бьёт вблизи. Может спрятаться в фигуре, чтобы пережить ответный ход.",
+    "tip": "Выйди из врага до конца следующего своего хода, иначе потеряешь 247 HP. В своей фигуре штрафа нет.",
+    "rows": [
+      ["Rage", "life_stealer_rage", "120 MP · КД 4", "На 2 хода атака растёт до 455. Ходи и бей до 2 клеток, в том числе буквой Г. Ход сохраняется. Мана не растёт 3 хода."],
+      ["Infest", "life_stealer_infest", "100 MP · КД 4", "Вселись в свою или чужую фигуру в радиусе 2 клеток. Вход сохраняет ход. Атаковать изнутри нельзя. Чужую фигуру можно сдвинуть на 1 клетку. В героев вселяться нельзя."],
+      ["Выход", null, "Тратит ход", "Выход стоит ход. Своя фигура погибает. Враг с 350 HP или меньше тоже погибает. Rage порог не меняет. Иначе враг теряет 50 HP и пропускает ход. Выбери свободную клетку рядом или в 2 шагах по открытой прямой или диагонали."],
+      ["Вампиризм", null, "Пассивно", "За убийство обычной атакой восстанавливаешь до 74 HP."]
+    ]
+  },
+  "INV": {
+    "color": "#efc599",
+    "desc": "Маг с конструктором заклинаний. Выбери 4 из 8 перед партией. Первые два сразу будут на панели.",
+    "tip": "Для первой партии попробуй Sun Strike, Chaos Meteor, Tornado и Ghost Walk. Последний поможет уйти от удара.",
+    "rows": [
+      ["Сферы и Invoke", "invoker_quas", "Без траты хода", "Q — Quas, W — Wex, E — Exort. Нажми три сферы по рецепту в любом порядке, затем Invoke. Новое заклинание займёт первый слот, прежнее первое сдвинется во второй. Ход сохраняется."],
+      ["EEE", "invoker_sun_strike", "Скрыто отметь клетку в радиусе 4. В конце хода противника враг на этой клетке получит 280 урона."],
+      ["EEW", "invoker_chaos_meteor", "Выбери направление. Метеор пройдёт 3 клетки, нанесёт врагам 220 урона и подожжёт их ещё на 2 раза по 50."],
+      ["QWW", "invoker_wex", "Вихрь проходит 4 клетки по выбранной линии. Каждый враг на пути получает 140 урона и оглушение на 1 ход."],
+      ["QQQ", "invoker_cold_snap", "Оглуши одного видимого врага в радиусе 4 клеток на 1 ход. Другие фигуры соперника могут ходить."],
+      ["QQW", "invoker_ghost_walk", "Прячешься от соперника на 2 его хода. Активация не завершает ход. Атака раскрывает тебя."],
+      ["EWW", "invoker_alacrity", "Дай союзной фигуре +20% к атаке на 2 хода. После усиления можно сразу сделать ход или применить другое заклинание."],
+      ["EEQ", "invoker_forge_spirit", "Призови духа на свободную клетку впереди. Он ходит как пешка, имеет 100 HP и наносит 250 урона."],
+      ["EQQ", "invoker_ice_wall", "Выбери направление и поставь стену из 4 клеток. Фигура, которая попытается в неё войти, останется на месте и временно не сможет атаковать."]
+    ]
+  }
+};
+function openHeroBook(){
+  const roster=el('bookRoster');
+  if(!roster.childElementCount){
+    for(const key of Object.keys(HERO_GUIDE)){
+      const hero=HERO_BASE[key], button=document.createElement('button');
+      button.dataset.hero=key;
+      button.title=hero.name;
+      button.setAttribute('aria-label',hero.name);
+      button.innerHTML=`<img alt="" src="${assetUrl(hero.file)}">`;
+      button.onclick=()=>showHeroGuide(key);
+      roster.append(button);
+    }
+    showHeroGuide('PUDGE');
+  }
+  el('heroBook').showModal();
+}
+function showHeroGuide(key){
+  const book=el('heroBook'),page=el('bookPage'),hero=HERO_BASE[key],guide=HERO_GUIDE[key];
+  book.style.setProperty('--hero',guide.color);
+  book.style.setProperty('--tint',guide.color+'19');
+  for(const btn of el('bookRoster').children)btn.setAttribute('aria-pressed',String(btn.dataset.hero===key));
+  const stats=[['Здоровье',hero.hp],['Мана',hero.mana],['Атака',hero.atk],['Мана/ход','+'+hero.regen]];
+  const rows=guide.rows.map(([name,icon,cost,description])=>{
+    const recipe=INVOKER_RECIPES[name];
+    const skill=recipe || HERO_SKILLS[key]?.find(sp=>sp.name===name);
+    if(recipe)description=cost;
+    if(skill)cost=skill.mana+' MP · '+(skill.cd?'КД '+skill.cd:'Без КД');
+    const title=recipe?recipe.name+' <code>'+name+'</code>':name;
+    const image=icon?`<img alt="" src="${assetUrl(icon+'.png')}">`:'<i aria-hidden="true">✦</i>';
+    return `<tr><th aria-label="${recipe?.name||name}">${image}</th><td><h4>${title}<small>${cost}</small></h4>${description}</td></tr>`;
+  }).join('');
+  page.innerHTML=`<h3>${hero.name}</h3><p>${guide.desc}</p>
+    <dl>${stats.map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    <table><caption>MP — мана · КД — перезарядка в ходах</caption><tbody>${rows}</tbody></table>
+    <aside><b>Совет. </b>${guide.tip}</aside>`;
+  page.scrollTop=0;
+}
+
+function startLab(){
+  if(busy)return;
+  voices.stop();
+  choose('A');
+  startHotseat();
+  mode='lab';
+  el('screen-game').classList.add('hidden');
+  el('pickMode').textContent='ПОЛИГОН';
+  el('pick-turn-label').textContent='Выбери героя для тренировки';
+  el('pick-status').textContent='Без таймера и рейтинга';
+}
+function resetLab(){
+  selected=castSkill=boardAnimation=labPlacement=null;
+  initMatch();
+  el('turns').checked=false;
+  el('lab').classList.remove('hidden');
+  el('modeName').textContent='ПОЛИГОН';
+  el('quit').textContent='В меню';
+  el('quit').onclick=()=>returnToLobby();
+  el('spawnType').value='hero';
+  labOptions();toggleTools(false);renderAll();
+}
+function toggleTools(show=el('labTools').classList.contains('hidden')){
+  labPlacement=null;
+  el('labTools').classList.toggle('hidden',!show);
+  el('toolsToggle').setAttribute('aria-expanded',String(show));
+  renderAll();
+  if(show)el('labTools').scrollIntoView({block:'nearest'});
+}
+function labOptions(){
+  const type=el('spawnType').value;
+  const options=type==='hero'?Object.entries(HERO_BASE).filter(([k])=>k!==picks.w).map(([k,h])=>[k,h.name]):
+    type==='dummy'?[['D','Бессмертный']]:Object.entries({P:'Пешка',N:'Конь',B:'Слон',R:'Ладья',Q:'Ферзь'});
+  el('spawnUnit').replaceChildren(...options.map(([k,name])=>new Option(name,k)));
+}
+function prepareLab(remove,spells){
+  if(!remove && el('spawnType').value==='hero' && el('spawnUnit').value==='INV' && !spells){
+    return chooseSpells(ids=>prepareLab(false,ids));
+  }
+  toggleTools(false);
+  selected=castSkill=null;
+  labPlacement={remove,spells,type:el('spawnType').value,key:el('spawnUnit').value};
+  renderAll();
+  el('board').scrollIntoView({block:'center'});
+}
+function placeLab(r,c){
+  const {type,key,remove}=labPlacement, target=state.board[r][c];
+  if(remove){
+    if(!target || target.guest || (target.type==='H'&&target.color==='w')){
+      state.log='Выбери фигуру, манекен или вражеского героя.';renderAll();return;
+    }
+    state.board[r][c]=null;
+  }else{
+    if(target || isWallAt(r,c)){state.log='Клетка занята. Выбери свободную.';renderAll();return}
+    if(type==='hero'){
+      if(key===picks.w)return;
+      const old=getHero('b');
+      if(old)state.board[old.r][old.c]=null;
+      state.board[r][c]=createPiece('b','H',key,labPlacement.spells);
+    }else{
+      if(type==='dummy')state.board.forEach(row=>row.forEach((p,i)=>{if(p?.type==='D')row[i]=null}));
+      state.board[r][c]=createPiece(type==='w'?'w':'b',key);
+    }
+  }
+  if(!getHero(state.turn))state.turn='w';
+  labPlacement=null;
+  state.log=(remove?'Убрано с ':'Поставлено на ')+cellName(r,c);
+  renderAll();
+}
+function labRefresh(kind){
+  const hero=getHero(state.turn)?.p;
+  if(kind==='damage')state.lab.last=state.lab.total=0;
+  if(hero && kind==='mana')hero.mana=hero.maxMana;
+  if(hero && kind==='cd')for(const id in hero.cds)hero.cds[id]=0;
+  renderAll();
+}
+function setLabTurns(enabled){
+  state.lab.turns=enabled;
+  if(!enabled)state.turn='w';
+  selected=castSkill=null;
+  renderAll();
+}
+function advanceLab(){
+  labPlacement=null;
+  endTurn(true);
+}
+function labUI(){
+  const lab=state.lab;
+  el('clock').textContent=lab.turns?'По очереди':'Свободно';
+  el('labMeter').textContent='🎯 Манекен · Последний удар '+lab.last+' · Всего '+lab.total;
+  el('labNotice').textContent=labPlacement?(labPlacement.remove?'Нажми на фигуру · Полигон для отмены':'Нажми на свободную клетку · Полигон для отмены'):
+    (lab.turns && !getHero('b')?'Поставь героя противника, чтобы играть за чёрных.':'');
+  el('board').classList.toggle('placing',!!labPlacement);
+}
+function startHotseat() {
+  if(format==='R'||busy)return;
+  loadouts={};
+  mode = "hotseat";
+  mySide = "w";
+  picks = { w: null, b: null };
+  state = null;
+  selected = null;
+  castSkill = null;
+  actionLock = false;
+  pendingActionId = null;
+  document.getElementById("screen-lobby").classList.add("hidden");
+  document.getElementById("screen-pick").classList.remove("hidden");
+  draft();
+  applyStaticAssets();
+}
+
+function chooseSpells(confirm,initial=[]){
+  const dialog=el('spellDialog'), ids=[...initial], list=el('spellOptions');
+  const refresh=()=>{
+    el('spellCount').textContent=ids.length+' / '+DEFAULT_SPELLS.length;
+    el('spellConfirm').disabled=!validSpells(ids);
+    for(const button of list.children){
+      const pos=ids.indexOf(button.dataset.id);
+      button.setAttribute('aria-pressed',String(pos>=0));
+      button.disabled=pos<0 && ids.length>=DEFAULT_SPELLS.length;
+      button.querySelector('b').textContent=pos<0?'':pos+1;
+    }
+  };
+  list.replaceChildren();
+  for(const [combo,sp] of Object.entries(INVOKER_RECIPES)){
+    const button=document.createElement('button');
+    button.dataset.id=sp.id;
+    button.innerHTML=`<img alt="" src="${assetUrl(sp.file)}"><span>${sp.name}<small>${[...combo].map(o=>`<i class="invoker-orb-tag invoker-orb-${o.toLowerCase()}">${o}</i>`).join('')} ${sp.mana} MP</small></span><b></b>`;
+    button.onclick=()=>{
+      const pos=ids.indexOf(sp.id);
+      if(pos>=0)ids.splice(pos,1);
+      else if(ids.length<DEFAULT_SPELLS.length)ids.push(sp.id);
+      refresh();
+    };
+    list.append(button);
+  }
+  el('spellPreset').onclick=()=>{ids.splice(0,ids.length,...DEFAULT_SPELLS);refresh()};
+  el('spellConfirm').onclick=()=>{if(validSpells(ids)){dialog.close();confirm(ids)}};
+  refresh();dialog.showModal();dialog.scrollTop=0;
+}
+
+function pickHero(heroKey,spells) {
+  if(state)return;
+
+  const side=mode==='hotseat'?(picks.b?'w':'b'):mySide;
+  if(mode==='online'&&!paired)return;
+  if(format==='R'&&ban===null){sendBan(heroKey);return}
+  if(mode!=='lab' && side!==(picks.b?'w':'b'))return;
+  if(!allowed(heroKey)||heroKey===picks.b)return;
+  if(heroKey==='INV'&&!validSpells(spells)){
+    return chooseSpells(ids=>pickHero('INV',ids),loadouts[side]);
+  }
+  loadouts[side]=spells;
+  if(mode!=='online'||picks[mySide]!==heroKey){
+    voices.stop();
+    voices.play({hero:heroKey,event:'pick'});
+  }
+  if(mode==='lab'){
+    picks={w:heroKey,b:null};
+    resetLab();return;
+  }
+  if(mode==='hotseat'||mode==='bot'){
+    picks[side]=heroKey;
+    if(side==='b')draft();
+    else initMatch();
+    return;
+  }
+
+  sendNetMsg({type:'PICK',hero:heroKey,spells,frame:wearFrame});
+}
+
+// ==========================================
+// ИГРОВАЯ ЛОГИКА И БАЛАНС
+// ==========================================
+function createPiece(color, type, heroKey = null, spells=loadouts[color]) {
+  if (type === "H") {
+    const b = HERO_BASE[heroKey];
+    const pool=heroKey==='INV' ? [...(validSpells(spells)?spells:DEFAULT_SPELLS)] : null;
+    return {
+      color, type: "H", heroKey,
+      hp: b.hp, maxHp: b.hp,
+      mana: b.mana, maxMana: b.mana,
+      atk: b.atk,
+      stunned: 0,
+      invis: 0,
+      coldSnap: 0,
+      disarmed: 0,
+      alacrityTurns: 0,
+      alacrityBonus: 0,
+      burn: 0,
+      turnCount: 0,
+      cds: { s1: 0, s2: 0, SS: 0, METEOR: 0, TORNADO: 0, GW: 0, CS: 0, ALACRITY: 0, FORGE: 0, ICEWALL: 0 },
+      orbs: pool ? [...Object.keys(INVOKER_RECIPES).find(combo=>INVOKER_RECIPES[combo].id===pool[0])] : ["E","E","E"],
+      ...(pool ? {spells:pool,invoked:pool.slice(0,2)} : {})
+    };
+  }
+  const s = PIECE_STATS[type];
+  return {
+    color, type,
+    hp: s.hp, maxHp: s.hp,
+    atk: s.atk,
+    stunned: 0,
+    coldSnap: 0,
+    disarmed: 0,
+    alacrityTurns: 0,
+    alacrityBonus: 0,
+    burn: 0
+  };
+}
+
+function initMatch() {
+  if(!allowed(picks.w)||(mode!=='lab'&&(!allowed(picks.b)||picks.w===picks.b)))return;
+  tickStart=performance.now();
+  const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+  const order = ["R", "N", "B", "Q", "H", "B", "N", "R"];
+  if(mode==='lab'){
+    board[4][4]=createPiece('w','H',picks.w);
+    board[0][4]=createPiece('b','D');
+  }else for (let c = 0; c < 8; c++) {
+    board[0][c] = createPiece("b", order[c], order[c] === "H" ? picks.b : null);
+    board[1][c] = createPiece("b", "P");
+    board[6][c] = createPiece("w", "P");
+    board[7][c] = createPiece("w", order[c], order[c] === "H" ? picks.w : null);
+  }
+  state = {
+    board,
+    revision:0,paused:false,offer:null,
+    time:{w:budget(),b:budget()},
+    turn: "w",
+    sunstrikes: [],
+    iceWalls: [],
+    log: "Матч начался! Ход Белых.",
+    winner: null
+  };
+  if(mode==='lab'){
+    state.lab={last:0,total:0,turns:false};
+    state.log='Манекен на E8. Выбери способность или добавь цель.';
+  }
+  actionLock = false;
+  syncState();
+  showGameScreen();
+  renderAll();
+}
+
+function syncState() {}
+
+function showGameScreen() {
+  document.getElementById("screen-pick").classList.add("hidden");
+  document.getElementById("screen-game").classList.remove("hidden");
+}
+
+function getHero(color) {
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = state.board[r][c];
+      if (p?.guest?.color === color) return {p:p.guest, r, c, host:p};
+      if (p && p.color === color && p.type === "H") return { p, r, c };
+    }
+  }
+  return null;
+}
+
+function activeControlSide() {
+  return mode === "hotseat" || mode==="lab" ? state.turn : mySide;
+}
+
+function isMyTurn() {
+  return !state.paused && !state.winner && !actionLock && state.turn === activeControlSide();
+}
+
+// ==========================================
+// ОТРИСОВКА ИНТЕРФЕЙСА, КООРДИНАТ И ТУМАНА ВОЙНЫ
+// ==========================================
+function isWallAt(r, c) {
+  return (state?.iceWalls || []).some(w => w.cells.some(pos => pos.r === r && pos.c === c));
+}
+function getIceWallCells(hr, hc, direction) {
+  let cells = [];
+  if (direction === "up" || direction === "down") {
+    const row = hr + (direction === "up" ? -1 : 1);
+    if (row < 0 || row > 7) return [];
+    const start = Math.max(0, Math.min(4, hc - 2));
+    cells = Array.from({length:4}, (_,i)=>({r:row,c:start+i}));
+  } else if (direction === "left" || direction === "right") {
+    const col = hc + (direction === "left" ? -1 : 1);
+    if (col < 0 || col > 7) return [];
+    const start = Math.max(0, Math.min(4, hr - 2));
+    cells = Array.from({length:4}, (_,i)=>({r:start+i,c:col}));
+  }
+  return cells;
+}
+
+function renderAll() {
+  if (!state) return;
+  matchUI();
+  const viewer = activeControlSide();
+  const enemy = viewer === "w" ? "b" : "w";
+
+  renderHud("hud-top", enemy, viewer);
+  renderHud("hud-bottom", viewer, viewer);
+
+  document.getElementById("game-log").innerText = state.log;
+  const ind = document.getElementById("turn-indicator");
+  if (state.winner) {
+    ind.innerText = state.winner === "w" ? "Победа Белых!" : "Победа Чёрных!";
+    ind.className = "turn-pill turn-my";
+  } else if (state.paused) {
+    ind.innerText = "Пауза";
+    ind.className = "turn-pill turn-enemy";
+  } else if (mode==='online' && !connected) {
+    ind.innerText = connectionBlocked?'Вход прерван':'Восстанавливаем связь…';
+    ind.className = "turn-pill turn-enemy";
+  } else if (actionLock) {
+    ind.innerText = "Синхронизация...";
+    ind.className = "turn-pill turn-enemy";
+  } else if (isMyTurn()) {
+    ind.innerText = mode === "hotseat" || mode==="lab" ? `Ход: ${state.turn === "w" ? "Белые" : "Чёрные"}` : "Твой ход";
+    ind.className = "turn-pill turn-my";
+  } else {
+    ind.innerText = "Ход врага...";
+    ind.className = "turn-pill turn-enemy";
+  }
+
+  const boardEl = document.getElementById("board");
+  boardEl.innerHTML = "";
+  boardEl.classList.toggle("effect-flash", !!(boardAnimation && boardAnimation.type === "skill"));
+  const flip = (mode === "online" && mySide === "b");
+
+  if (selected) {
+    const sp = state.board[selected.r] && state.board[selected.r][selected.c];
+    if (!sp || sp.color !== state.turn || sp.stunned > 0) {
+      selected = null;
+    }
+  }
+
+  const validMoves = selected ? getValidMoves(selected.r, selected.c) : [];
+  const castTargets = castSkill==='LAND' ? landingCells(liftedCell.r,liftedCell.c) : castSkill ? getCastTargets(castSkill) : [];
+
+  for (let i = 0; i < 8; i++) {
+    for (let j = 0; j < 8; j++) {
+      const r = flip ? 7 - i : i;
+      const c = flip ? 7 - j : j;
+      const cell = document.createElement("div");
+      cell.className = "cell " + ((r + c) % 2 === 0 ? "light" : "dark");
+      if (isWallAt(r,c)) cell.classList.add("ice-wall-cell");
+      if (castSkill === "ICEWALL" && state.turn === viewer) {
+        const inv = getHero(state.turn);
+        if (inv) {
+          const preview = getIceWallCells(inv.r, inv.c, iceWallDirection);
+          if (preview.some(pos=>pos.r===r && pos.c===c) && !state.board[r][c]) cell.classList.add("wall-preview");
+        }
+      }
+
+      if (j === 0) {
+        const rankEl = document.createElement("span");
+        rankEl.className = "coord-rank";
+        rankEl.innerText = 8 - r;
+        cell.appendChild(rankEl);
+      }
+      if (i === 7) {
+        const fileEl = document.createElement("span");
+        fileEl.className = "coord-file";
+        fileEl.innerText = FILE_LETTERS[c];
+        cell.appendChild(fileEl);
+      }
+
+      if (selected && selected.r === r && selected.c === c) cell.classList.add("selected");
+      if (validMoves.some(m => m.r === r && m.c === c)) cell.classList.add("valid");
+      if (castTargets.some(t => t.r === r && t.c === c)) cell.classList.add("cast-target");
+      const animatedCell = boardAnimation && Array.isArray(boardAnimation.cells) && boardAnimation.cells.some(pos => pos.r === r && pos.c === c);
+      const movedHere = boardAnimation?.to?.r === r && boardAnimation.to.c === c;
+      if (animatedCell && boardAnimation.type === "skill") {
+        cell.classList.add("effect-cell", "effect-" + boardAnimation.skill);
+      }
+
+      if(boardAnimation?.type==='skill') paintSkill(cell,r,c,flip,boardEl,animatedCell);
+      cell.onclick = () => onCellClick(r, c);
+
+      const p = state.board[r][c];
+      if (p) {
+        const isHiddenInvis = (p.type === "H" && p.invis > 0 && p.color !== viewer);
+        if (!isHiddenInvis) {
+          if (p.type === "H") {
+            const img = document.createElement("img");
+            img.src = assetUrl(heroPortrait(p));
+            img.onerror = () => {
+              if (p.heroKey === "INV" && !img.dataset.fallbackTried) {
+                img.dataset.fallbackTried = "1";
+                img.src = assetUrl("invoker.webp");
+              }
+            };
+            img.className = `hero-token side-${p.color}` + (p.invis > 0 ? " invis" : "");
+            if (movedHere) {
+              const fromCol = flip ? 7 - boardAnimation.from.c : boardAnimation.from.c;
+              const toCol = flip ? 7 - c : c;
+              const fromRow = flip ? 7 - boardAnimation.from.r : boardAnimation.from.r;
+              const toRow = flip ? 7 - r : r;
+              const unit = boardEl.clientWidth / 8;
+              img.classList.add("piece-move-anim");
+              img.style.setProperty("--move-from-x", ((fromCol - toCol) * unit) + "px");
+              img.style.setProperty("--move-from-y", ((fromRow - toRow) * unit) + "px");
+            } else if (animatedCell && boardAnimation && boardAnimation.type === "skill") {
+              img.classList.add("piece-hit-anim");
+            }
+            cell.appendChild(img);
+            if(mode==='online'?p.champion:leader && wearFrame && p.color===mySide){
+              img.classList.add('champion');
+              const ring=document.createElement('i');
+              ring.className='vortex';
+              cell.append(ring);
+            }
+            const {frame}=itemStyle(heroSkin(p));
+            if(frame){
+              img.classList.add(frame);
+              const stars=document.createElement('span');
+              stars.className='skin-stars';
+              stars.textContent='✦ ✦ ✦';
+              cell.appendChild(stars);
+            }
+          } else {
+            const span = document.createElement("span");
+            span.className = `piece-emoji piece-${p.color}`;
+            if(p.type==='D')span.textContent='🎯';
+            else span.innerHTML=chessIcon(p.type);
+            if (movedHere) {
+              const fromCol = flip ? 7 - boardAnimation.from.c : boardAnimation.from.c;
+              const toCol = flip ? 7 - c : c;
+              const fromRow = flip ? 7 - boardAnimation.from.r : boardAnimation.from.r;
+              const toRow = flip ? 7 - r : r;
+              const unit = boardEl.clientWidth / 8;
+              span.classList.add("piece-move-anim");
+              span.style.setProperty("--move-from-x", ((fromCol - toCol) * unit) + "px");
+              span.style.setProperty("--move-from-y", ((fromRow - toRow) * unit) + "px");
+            } else if (animatedCell && boardAnimation && boardAnimation.type === "skill") {
+              span.classList.add("piece-hit-anim");
+            }
+            cell.appendChild(span);
+          }
+
+          const hpWrap = document.createElement("div");
+          hpWrap.className = "mini-hp";
+          const hpFill = document.createElement("div");
+          hpFill.className = "mini-hp-fill";
+          hpFill.style.width = Math.max(0, (p.hp / p.maxHp) * 100) + "%";
+          hpWrap.appendChild(hpFill);
+          cell.appendChild(hpWrap);
+
+          if (p.guest || p.rot || p.rage || p.scurry || p.shot || p.stunned > 0 || p.coldSnap > 0 || p.disarmed > 0 || p.alacrityTurns > 0 || p.burn > 0) {
+            const badge = document.createElement("div");
+            badge.className = "status-badge";
+            badge.innerText = (p.guest ? "🩸" : p.rot ? "☣️" : p.rage ? "💢" : p.shot ? "🎯" : p.scurry ? "💨" : "") + (p.stunned > 0 ? "💫" : "") + (p.disarmed > 0 ? "🧊" : "") + (p.alacrityTurns > 0 ? "⚡" : "") + (p.burn > 0 ? "🔥" : "");
+            cell.appendChild(badge);
+          }
+        }
+      }
+      boardEl.appendChild(cell);
+    }
+  }
+
+  renderControls(viewer);
+}
+
+function renderHud(elId, side, viewer) {
+  const el = document.getElementById(elId);
+  const hObj = getHero(side);
+  if (!hObj) {
+    if(mode==='lab'){
+      el.textContent=side==='b'?'Полигон · Добавь героя противника в панели снизу':'Герой повержен · Начни сначала';
+      return;
+    }
+    if(state.hidden&&side!==viewer){el.textContent="👻 Invoker невидим";return}
+    el.innerHTML = `<span style="color:#f85149; font-weight:700;">💀 Герой повержен</span>`;
+    return;
+  }
+  const h = hObj.p;
+  const isHidden = (h.invis > 0 && side !== viewer);
+  const hpPct = isHidden ? 100 : Math.max(0, (h.hp / h.maxHp) * 100);
+  const hiddenMana=side!==viewer;
+  const mp = side!==viewer && h.ward ? h.mana+h.ward : h.mana;
+  const mpPct = isHidden ? 100 : Math.max(0, (mp / h.maxMana) * 100);
+
+  el.innerHTML = `
+    <div class="hud-side">
+      <img src="${assetUrl(heroPortrait(h))}" class="${itemStyle(heroSkin(h)).frame}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}">
+      <div>
+        <div style="font-weight:700;">${side === "w" ? "⚪" : "⚫"} ${HERO_BASE[h.heroKey].name} ${h.invis > 0 ? "(👻 " + h.invis + " х.)" : ""}</div>
+        <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : attackPower(h)}${h.rage ? " · Rage ×"+h.rage : ""}${h.rot ? " · Rot ×"+h.rot : ""}${h.scurry ? " · Scurry ×"+h.scurry : ""}${h.shot ? " · 🎯 "+h.shot : ""}${h.noMana ? " · Без регена ×"+h.noMana : ""}</div>
+      </div>
+    </div>
+    <div class="bars">
+      <div class="bar-txt"><span>HP</span><span>${isHidden ? "???" : h.hp + "/" + h.maxHp}</span></div>
+      <div class="bar-bg"><div class="bar-hp" style="width:${hpPct}%"></div></div>
+      <div class="bar-txt"><span>MP</span><span>${isHidden||hiddenMana ? "???" : mp + "/" + h.maxMana}</span></div>
+      <div class="bar-bg"><div class="bar-mp" style="width:${isHidden||hiddenMana ? 100 : mpPct}%"></div></div>
+    </div>
+    ${side===viewer && h.heroKey==='AM' && !state.winner ? `<button class="invoker-help-btn" onclick="toggleAmHelp()" aria-label="Как играть за Антимага" aria-expanded="${amHelpOpen}" aria-controls="am-tip">?</button>` : ''}
+  `;
+}
+
+function renderControls(viewer) {
+  const panel = document.getElementById("controls-panel");
+  const hObj = getHero(viewer);
+  if (!hObj || state.winner) {
+    panel.innerHTML = `<button class="btn btn-primary" onclick="returnToLobby()">В главное меню</button>`;
+    return;
+  }
+  const h = hObj.p;
+  const canAct = isMyTurn() && h.stunned === 0;
+
+  let html = "";
+  if(h.heroKey==='AM'){
+    const guide=HERO_GUIDE.AM;
+    html+=`<aside id="am-tip" style="--hero:${guide.color}" ${amHelpOpen?'':'hidden'}><b>Добивай фигуры через Mana Break</b> — атака растёт до конца партии.
+      <div>Пешка +${FARM_BONUS.P} · конь или слон +${FARM_BONUS.N} · ладья +${FARM_BONUS.R} · ферзь +${FARM_BONUS.Q}. Дух не даёт атаки.</div>
+      <div>За пешку вернёшь 30 MP, за остальных — 35 MP.</div>
+      <div>Два добивания подряд за два своих хода вернут до ${DOUBLE_HEAL} HP. Максимумы HP и MP не растут.</div>
+    </aside>`;
+  }
+
+  if (h.heroKey === "INV") {
+    const recipe=INVOKER_RECIPES[[...h.orbs].sort().join("")];
+    const excluded=!recipe || !h.spells.includes(recipe.id);
+    html += `
+      <div class="orbs-row">
+        <div style="display:flex; gap:4px;">
+          <button class="orb-btn" onclick="pressOrb('Q')" ${!canAct ? "disabled" : ""}><img src="${assetUrl(FILES.Q)}"></button>
+          <button class="orb-btn" onclick="pressOrb('W')" ${!canAct ? "disabled" : ""}><img src="${assetUrl(FILES.W)}"></button>
+          <button class="orb-btn" onclick="pressOrb('E')" ${!canAct ? "disabled" : ""}><img src="${assetUrl(FILES.E)}"></button>
+        </div>
+        <div class="active-orbs">
+          ${h.orbs.map(o => `<img src="${assetUrl(FILES[o])}">`).join("")}
+        </div>
+        <button class="btn btn-primary" style="width:auto; padding:8px 10px;" onclick="pressInvoke()" ${!canAct||excluded||h.invoked.includes(recipe.id) ? "disabled" : ""}>Invoke</button>
+        <button class="invoker-help-btn" onclick="toggleInvokerHelp()" aria-label="Подсказка по способностям" title="Комбинации сфер">?</button>
+      </div>
+      ${excluded ? `<div class="spell-warning">${recipe ? recipe.name+" вне набора" : "Нет заклинания для этих сфер"} · «?» покажет доступные комбинации</div>` : ""}
+      ${invokerHelpOpen ? `
+        <div class="invoker-help">
+          <div class="invoker-help-title"><span>КОМБИНАЦИИ СФЕР</span><span>Q — Quas · W — Wex · E — Exort</span></div>
+          ${Object.entries(INVOKER_RECIPES).filter(([,sp])=>h.spells.includes(sp.id)).map(([combo, sp]) => `
+            <div class="invoker-help-row">
+              <div class="invoker-combo">${combo.split("").map(o => `<span class="invoker-orb-tag invoker-orb-${o.toLowerCase()}">${o}</span>`).join("")}</div>
+              <span class="invoker-help-name">${sp.name}</span>
+              <span class="invoker-help-cost">${sp.mana} MP</span>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+    `;
+  }
+
+  html += `<div class="skill-list">`;
+  if (h.heroKey === "INV") {
+    h.invoked.forEach(sKey => {
+      const sp = Object.values(INVOKER_RECIPES).find(x => x.id === sKey);
+      const cd = h.cds[sKey] || 0;
+      const disabled = !canAct || h.mana < sp.mana || cd > 0 || (sKey === "FORGE" && !getForgeSpawnCell(hObj.r,hObj.c,viewer));
+      const activeCls = castSkill === sKey ? "active-cast" : "";
+      const meta = cd > 0 ? "КД: " + cd + " х." : sp.mana + " MP" + (sKey === "ALACRITY" ? " · +20% атаки · ход сохраняется" : sKey==="CS" ? " · до 4 клеток" : sKey==="TORNADO" ? " · КД "+sp.cd : "");
+      html += `
+        <button class="skill-btn ${activeCls}" onclick="toggleCast('${sKey}')" ${disabled ? "disabled" : ""}>
+          <img src="${assetUrl(sp.file)}">
+          <div class="skill-info">
+            <span class="skill-title">${sp.name}</span>
+            <span class="skill-meta">${meta}</span>
+          </div>
+        </button>
+      `;
+    });
+  } else if (h.heroKey === "SF") {
+    const cd1 = h.cds.s1, cd2 = h.cds.s2;
+    html += `
+      <button class="skill-btn ${castSkill === 'RAZE' ? 'active-cast' : ''}" onclick="toggleCast('RAZE')" ${(!canAct || h.mana < 75 || cd1 > 0) ? "disabled" : ""}>
+        <img src="${assetUrl(FILES.RAZE)}">
+        <div class="skill-info">
+          <span class="skill-title">Shadowraze</span>
+          <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "75 MP | 270 ур."}</span>
+        </div>
+      </button>
+      <button class="skill-btn" onclick="castInstant('REQUIEM')" ${(!canAct || h.mana < 150 || cd2 > 0) ? "disabled" : ""}>
+        <img src="${assetUrl(FILES.REQUIEM)}">
+        <div class="skill-info">
+          <span class="skill-title">Requiem</span>
+          <span class="skill-meta">${cd2 > 0 ? "КД: " + cd2 + " х." : "150 MP · КД " + REQUIEM_CD}</span>
+          <span class="skill-meta">150/80 ур.</span>
+        </div>
+      </button>
+    `;
+  } else if (hObj.host) {
+    const host=hObj.host, choose=needsExitCell(host);
+    const effect=choose?'Выбери свободную клетку. Врагу −50 HP и стан на ход.':'При выходе фигура погибнет.';
+    const warning=host.originalColor?(host.infest===2?'Выйди до конца следующего хода.':'Выйди сейчас!')+' За задержку −247 HP.':'Автовыход без штрафа.';
+    html += `<button class="skill-btn ${castSkill==='EXIT'?'active-cast':''}" style="grid-column:1 / -1" onclick="${choose?'toggleCast':'castInstant'}('EXIT')" ${isMyTurn()?'':'disabled'}>
+      <img src="${assetUrl('life_stealer_infest.png')}"><div class="skill-info">
+      <span class="skill-title">Выйти · ${cellName(hObj.r,hObj.c)}</span>
+      <span class="skill-meta" style="white-space:normal">Выход тратит ход. ${effect} ${warning}</span></div></button>`;
+  } else if (HERO_SKILLS[h.heroKey]) {
+    for(const sp of skillsFor(h)){
+      if(sp.id==='SHOOT')continue;
+      const cd=h.cds[sp.cooldownKey||sp.id]||0;
+      const noVictim=canAct && ['MANA_BREAK','CHARGE','BASH'].includes(sp.id) && !getCastTargets(sp.id).length;
+      const blocked=!canAct || noVictim || h.disarmed>0 || !skillReady(h,sp);
+      let hint=sp.info;
+      if(sp.id==='TELE' && castSkill==='LAND')hint='Теперь выбери клетку приземления.';
+      if(sp.id==='STEAL' && !canSteal(h))hint='Дождись первого заклинания соперника.';
+      if(sp.id==='COUNTER'){
+        const left=COUNTER_CHARGE-(h.counterCharge||0);
+        hint=h.ward?(h.stunGuard?'Отражение и иммунитет к стану.':'Отражение первого удара.'):
+          left===0?'Усилен! Отражение и защита от оглушения до следующего хода.':
+          'Отражает первый удар без траты хода. До иммунитета к стану — '+left+' х.';
+      }
+      if(sp.id==='MANA_BREAK' && doubleReady(h))hint='Добей сейчас для лечения до 50 HP.';
+      const label = sp.id===h.stolen?'✦ '+sp.name : sp.id==='AIM' && h.shot ? 'Заряд · '+h.shot : sp.id==='COUNTER' && h.ward ? 'Щит активен' :
+        sp.id==='RECOVER' && h.lastHit ? 'Вернуть '+Math.floor(h.lastHit/2)+' HP' : sp.name;
+      const cost = sp.id==='AIM' && h.shot ? 'Мана списана' : sp.mana+' MP'+(sp.cd?' · КД '+sp.cd:'');
+      html += `<button class="skill-btn ${sp.ultimate?'ultimate':''} ${castSkill===sp.id?'active-cast':''}"
+        onclick="${sp.target?'toggleCast':'castInstant'}('${sp.id}')" ${blocked?'disabled':''}>
+        <img src="${assetUrl(sp.icon+'.png')}"><div class="skill-info">
+        <span class="skill-title">${label}</span>
+        <span class="skill-meta">${cd?'КД: '+cd+' х.':cost}</span>
+        <span class="skill-meta" style="white-space:normal">${noVictim && sp.id==='MANA_BREAK' ? "Рядом нет фигуры с "+attackPower(h)+" HP или меньше для добивания." : hint}</span></div></button>`;
+    }
+  } else if (h.heroKey === "WK") {
+    const cd1 = h.cds.s1, cd2 = h.cds.s2;
+    const locked = h.turnCount < 3;
+    const used=h.rebirths||0, nextHP=REBIRTH_HP[used];
+    html += `
+      <button class="skill-btn ${castSkill === 'BLAST' ? 'active-cast' : ''}" onclick="toggleCast('BLAST')" ${(!canAct || h.mana < 100 || cd1 > 0) ? "disabled" : ""}>
+        <img src="${assetUrl(FILES.BLAST)}">
+        <div class="skill-info">
+          <span class="skill-title">Wraithfire Blast</span>
+          <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "100 MP | 150 ур.+стан"}</span>
+        </div>
+      </button>
+      <button class="skill-btn" disabled style="opacity:0.8;">
+        <img src="${assetUrl(FILES.REBIRTH)}">
+        <div class="skill-info">
+          <span class="skill-title">Reincarnation · ${REBIRTH_HP.length-used}/3</span>
+          <span class="skill-meta">${!nextHP ? "Воскрешений не осталось" : locked ? "Откроется через " + (3 - h.turnCount) + " х." : cd2 > 0 ? "КД: " + cd2 + " х." : h.mana<150 ? "Нужно 150 MP" : "Готово · 150 MP"}</span>
+          ${nextHP ? '<span class="skill-meta">Вернётся с '+nextHP+' HP</span>' : ''}
+        </div>
+      </button>
+    `;
+  }
+  html += `</div>`;
+
+  if(h.heroKey==='LS' && !hObj.host){
+    html+=`<div class="passive-skill"><strong>Вампиризм</strong> · +${LS_HEAL_PERCENT}% от макс. HP за убийство</div>`;
+  }
+  if(h.heroKey==='RUB' && !h.stolen)html+='<div class="passive-skill">✦ Украденная способность · пусто</div>';
+  if(h.shot){
+    const ready=canAct && !h.disarmed && getCastTargets('SHOOT').length>0;
+    html+=`<button class="btn btn-primary" onclick="toggleCast('SHOOT')" ${ready?'':'disabled'}>
+      Выстрел · ${h.shot} урона</button>
+      <div style="font-size:12px;color:var(--muted)">${!canAct?'':ready?'Цель по прямой или диагонали.':'Нет доступной цели.'}
+      Ходи другими фигурами для зарядки. Движение Белки или урон отменят выстрел, оглушение сбросит бонус.</div>`;
+  }
+  if (castSkill === "ICEWALL") {
+    html += `<div class="icewall-controls"><button onclick="setIceWallDirection('up')" title="Вверх">↑</button><button onclick="setIceWallDirection('left')" title="Влево">←</button><button onclick="setIceWallDirection('down')" title="Вниз">↓</button><button onclick="setIceWallDirection('right')" title="Вправо">→</button><button class="wall-cast" onclick="castIceWall()">Поставить стену</button></div>`;
+  }
+  if(castSkill==='LAND')html+='<strong style="color:#a8ed72">Выбери место приземления</strong>';
+  if (castSkill) {
+    html += `<button class="btn" style="padding:6px; font-size:12px;" onclick="cancelCast()">❌ Отменить выбор цели</button>`;
+  }
+  panel.innerHTML = html;
+}
+
+// ==========================================
+// ДЕЙСТВИЯ ИГРОКА (ЛОКАЛЬНО И ПО СЕТИ)
+// ==========================================
+function dispatchAction(payload) {
+ if(state.paused||actionLock)return;
+ if(mode!=='online')return handleRemoteAction(payload);
+ actionLock=sendNetMsg({type:'ACTION',revision:state.revision,payload});
+ renderAll();
+}
+
+function triggerVoice(cue){
+  if(cue && (mode!=='bot'||cue.side===mySide))voices.play(cue);
+}
+
+function getForgeSpawnCell(hr,hc,color) {
+  const dir = color === "w" ? -1 : 1;
+  const r = hr + dir;
+  if (r < 0 || r > 7) return null;
+  const cols = [hc,hc-1,hc+1].filter(c=>c>=0&&c<8);
+  for (const c of cols) if (!state.board[r][c] && !isWallAt(r,c)) return {r,c};
+  return null;
+}
+function doubleReady(h){
+  return h.breakTurn===h.turnCount-1 ||
+    (mode==='lab' && !state.lab.turns && h.breakTurn===h.turnCount);
+}
+// Only successful active casts enter the copy slot. Follow-up actions belong to their parent.
+const copyableSkills=new Map([
+  ...Object.entries(HERO_SKILLS).filter(([key])=>key!=='RUB').flatMap(([,list])=>list.filter(sp=>sp.id!=='SHOOT')),
+  ...Object.values(INVOKER_RECIPES).map(sp=>({...sp,icon:sp.file.slice(0,-4),target:!['GW','FORGE'].includes(sp.id)})),
+  {id:'RAZE',name:'Shadowraze',mana:75,cd:2,target:true,cooldownKey:'s1'},
+  {id:'REQUIEM',name:'Requiem of Souls',mana:150,cd:REQUIEM_CD,cooldownKey:'s2'},
+  {id:'BLAST',name:'Wraithfire Blast',mana:100,cd:3,target:true,cooldownKey:'s1'}
+].map(sp=>[sp.id,{info:'Копия до следующей кражи.',icon:FILES[sp.id]?.slice(0,-4),...sp}]));
+function skillsFor(h){
+  const own=HERO_SKILLS[h.heroKey];
+  if(h.heroKey!=='RUB'||!h.stolen)return own;
+  const list=[...own,copyableSkills.get(h.stolen)];
+  if(h.stolen==='AIM')list.push(HERO_SKILLS.HW.find(sp=>sp.id==='SHOOT'));
+  return list;
+}
+function canSteal(h){
+  return !!(state.canSteal ?? state.lastCast?.[h.color==='w'?'b':'w']);
+}
+function landingCells(r,c){
+  return getCastTargets('RAZE').filter(pos=>
+    (!state.board[pos.r][pos.c] || (pos.r===r && pos.c===c)) && !isWallAt(pos.r,pos.c));
+}
+function skillReady(h,sp){
+  if(sp.id==='STEAL'&&!canSteal(h))return false;
+  if(sp.id==='FORGE'){
+    const hero=getHero(h.color);
+    if(!getForgeSpawnCell(hero.r,hero.c,h.color))return false;
+  }
+  if(h.mana<sp.mana || h.cds[sp.cooldownKey||sp.id]>0) return false;
+  if(sp.id==='AIM') return !h.shot;
+  if(sp.id==='SHOOT') return !!h.shot;
+  if(sp.id==='COUNTER' || sp.id==='RECOVER'){
+    if(h.counterUsed || h.cds.COUNTER>0 || h.cds.RECOVER>0) return false;
+    if(sp.id==='RECOVER' && !(h.lastHit>=2)) return false;
+  }
+  return true;
+}
+function validateAction(act) {
+  if (!state || !act || typeof act !== "object" || state.winner) return false;
+  const hObj = getHero(state.turn);
+  if (!hObj) return false;
+  const h = hObj.p;
+
+  if (act.type === "MOVE") {
+    const vals = [act.r1, act.c1, act.r2, act.c2];
+    if (!vals.every(Number.isInteger) || vals.some(v => v < 0 || v > 7)) return false;
+    const piece = state.board[act.r1][act.c1];
+    if (!piece || piece.color !== state.turn || piece.stunned > 0) return false;
+    return getValidMoves(act.r1, act.c1).some(m => m.r === act.r2 && m.c === act.c2);
+  }
+
+  if (hObj.host) {
+    if(act.skill!=='EXIT')return false;
+    return needsExitCell(hObj.host)
+      ? act.type==='CAST' && getCastTargets('EXIT').some(t=>t.r===act.r && t.c===act.c)
+      : act.type==='INSTANT';
+  }
+  if (h.stunned > 0) return false;
+  if (h.disarmed > 0 && ((act.type === "CAST" && act.skill !== "ALACRITY") || act.type === "INSTANT" || act.type === "ICEWALL")) return false;
+
+  if(h.heroKey==='INV'){
+    if(act.type==='ICEWALL' && !h.spells.includes('ICEWALL'))return false;
+    if((act.type==='CAST'||act.type==='INSTANT') && !h.spells.includes(act.skill))return false;
+  }
+  const sp=skillsFor(h)?.find(s=>s.id===act.skill);
+  if(act.type==='ICEWALL'){
+    if(!(h.heroKey==='INV' && h.invoked.includes('ICEWALL')) && !(h.heroKey==='RUB' && h.stolen==='ICEWALL'))return false;
+    if(h.mana<100 || h.cds.ICEWALL>0 || !['up','down','left','right'].includes(act.direction))return false;
+    const cells=getIceWallCells(hObj.r,hObj.c,act.direction);
+    return cells.length===4 && cells.every(pos=>!state.board[pos.r][pos.c]&&!isWallAt(pos.r,pos.c));
+  }
+  if (sp && (act.type==='CAST'||act.type==='INSTANT')) {
+    if(sp.id==='ICEWALL'||!skillReady(h,sp))return false;
+    if(sp.id==='TELE' && (!Number.isInteger(act.r)||!Number.isInteger(act.c)||
+       !landingCells(act.r,act.c).some(t=>t.r===act.dropR && t.c===act.dropC)))return false;
+    return sp.target ? act.type==='CAST' && getCastTargets(sp.id).some(t=>t.r===act.r && t.c===act.c)
+                     : act.type==='INSTANT';
+  }
+  if (act.type === "ORB") {
+    return h.heroKey === "INV" && Array.isArray(h.orbs) && h.orbs.length === 3 && ["Q", "W", "E"].includes(act.orb);
+  }
+
+  if (act.type === "INVOKE") {
+    if (h.heroKey !== "INV" || !Array.isArray(h.orbs) || h.orbs.length !== 3 || !Array.isArray(h.invoked)) return false;
+    const recipe = INVOKER_RECIPES[[...h.orbs].sort().join("")];
+    return !!recipe && h.spells.includes(recipe.id) && !h.invoked.includes(recipe.id);
+  }
+
+  if (act.type === "INSTANT") {
+    if (act.skill === "GW") return h.heroKey === "INV" && Array.isArray(h.invoked) && h.invoked.includes("GW") && h.mana >= 100 && h.cds.GW === 0;
+    if (act.skill === "FORGE") {
+      if (h.heroKey !== "INV" || !h.invoked.includes("FORGE") || h.mana < 125 || h.cds.FORGE > 0) return false;
+      return getForgeSpawnCell(hObj.r,hObj.c,state.turn) !== null;
+    }
+    if (act.skill === "REQUIEM") return h.heroKey === "SF" && h.mana >= 150 && h.cds.s2 === 0;
+    return false;
+  }
+
+
+  if (act.type === "CAST") {
+    if (!Number.isInteger(act.r) || !Number.isInteger(act.c) || act.r < 0 || act.r > 7 || act.c < 0 || act.c > 7) return false;
+    const requirements = {
+      SS: ["INV", 110, "SS"], METEOR: ["INV", 140, "METEOR"],
+      TORNADO: ["INV", 120, "TORNADO"], CS: ["INV", 90, "CS"], ALACRITY: ["INV",100,"ALACRITY"],
+      RAZE: ["SF", 75, "s1"], BLAST: ["WK", 100, "s1"]
+    };
+    const req = requirements[act.skill];
+    if (!req || h.heroKey !== req[0] || h.mana < req[1] || h.cds[req[2]] > 0) return false;
+    if (req[0] === "INV" && (!Array.isArray(h.invoked) || !h.invoked.includes(act.skill))) return false;
+    return getCastTargets(act.skill).some(t => t.r === act.r && t.c === act.c);
+  }
+
+  return false;
+}
+
+// Read the board before a move. Online the server sends this only to the acting player.
+function actionVoice(act,hero) {
+  const side=state.turn;
+  if(act.type==='MOVE'){
+    const piece=state.board[act.r1]?.[act.c1];
+    if(piece?.type!=='H')return;
+    return {side,hero:piece.heroKey,event:state.board[act.r2]?.[act.c2]?'attack':'move'};
+  }
+  if(act.type==='ORB')return;
+  if(act.type==='INVOKE')return {side,hero,event:'invoke'};
+  if(act.type==='ICEWALL')return {side,hero,event:'icewall',fallback:'cast'};
+  if((act.type==='CAST'||act.type==='INSTANT') && typeof act.skill==='string'){
+    return {side,hero,event:act.skill.toLowerCase(),fallback:'cast'};
+  }
+}
+
+function handleRemoteAction(act, fromRemote = false) {
+  if(state?.paused)return false;
+  if(state&&!state.winner&&updateClock())return false;
+  // Ограничение применяется только к сообщениям второго игрока.
+  // Локальные действия ведущего за белых должны выполняться в его собственный ход.
+  if (fromRemote && mode === "online" && mySide === "w" && state && state.turn !== "b") {
+    console.warn("Отклонено действие гостя вне его хода.");
+    return false;
+  }
+  if (!validateAction(act)) {
+    console.warn("Отклонено недопустимое действие", act);
+    return false;
+  }
+
+  const hObj = getHero(state.turn);
+  if (!hObj) return false;
+  const h = hObj.p;
+
+  const id=act.type==='ICEWALL'?'ICEWALL':act.type==='CAST'||act.type==='INSTANT'?act.skill:null;
+  const copied=id==='SHOOT'?'AIM':id;
+  if(copyableSkills.has(copied)){
+    state.lastCast??={};
+    state.lastCast[state.turn]=copied;
+  }
+  triggerVoice(actionVoice(act,h.heroKey));
+  if (act.type === "ORB") {
+    triggerBoardAnimation(h.invis ? null : { type: "skill", skill: "ORB", cells: [{ r: hObj.r, c: hObj.c }] }, false);
+    h.orbs.shift();
+    h.orbs.push(act.orb);
+    state.log = `Сферы Invoker: ${h.orbs.join("")}.`;
+    syncState(); renderAll();
+  } else if (act.type === "INVOKE") {
+    triggerBoardAnimation(h.invis ? null : { type: "skill", skill: "INVOKE", cells: [{ r: hObj.r, c: hObj.c }] }, false);
+    const sorted = [...h.orbs].sort().join("");
+    const recipe = INVOKER_RECIPES[sorted];
+    h.invoked.pop();
+    h.invoked.unshift(recipe.id);
+    state.log = `🧙‍♂️ Invoker призвал ${recipe.name}!`;
+    syncState(); renderAll();
+  } else if (act.type === "INSTANT") {
+    executeInstantSkill(act.skill);
+  } else if (act.type === "ICEWALL") {
+    executeIceWall(act.direction);
+  } else if (act.type === "CAST") {
+    executeTargetSkill(act.skill, act.r, act.c, act.dropR, act.dropC);
+  } else if (act.type === "MOVE") {
+    executeMove(act.r1, act.c1, act.r2, act.c2);
+  }
+  return true;
+}
+function setIceWallDirection(direction) {
+  if (!["up","down","left","right"].includes(direction)) return;
+  const flipped = mode === "online" && mySide === "b";
+  iceWallDirection = flipped
+    ? ({up:"down",down:"up",left:"right",right:"left"}[direction])
+    : direction;
+  renderAll();
+}
+function castIceWall() {
+  if (!isMyTurn() || castSkill !== "ICEWALL") return;
+  const direction = iceWallDirection;
+  castSkill = null;
+  dispatchAction({type:"ICEWALL", direction});
+}
+function toggleAmHelp() {
+  amHelpOpen=!amHelpOpen;
+  el('am-tip').hidden=!amHelpOpen;
+  el('hud-bottom').querySelector('button').setAttribute('aria-expanded',String(amHelpOpen));
+}
+
+function toggleInvokerHelp() {
+  invokerHelpOpen = !invokerHelpOpen;
+  renderAll();
+}
+
+function pressOrb(orb) {
+  if (!isMyTurn()) return;
+  dispatchAction({ type: "ORB", orb });
+}
+
+function pressInvoke() {
+  if (!isMyTurn()) return;
+  dispatchAction({ type: "INVOKE" });
+}
+
+function toggleCast(skillId) {
+  if(mode==="lab")labPlacement=null;
+  if (!isMyTurn()) return;
+  if (skillId === "GW" || skillId === "FORGE") {
+    dispatchAction({ type: "INSTANT", skill: skillId });
+    return;
+  }
+  selected = null;
+  castSkill = (castSkill === skillId) ? null : skillId;
+  renderAll();
+}
+
+function cancelCast() {
+  castSkill = null;
+  renderAll();
+}
+
+function castInstant(skillId) {
+  if(mode==="lab")labPlacement=null;
+  if (!isMyTurn()) return;
+  dispatchAction({ type: "INSTANT", skill: skillId });
+}
+
+function onCellClick(r, c) {
+  if(mode==='lab' && labPlacement)return placeLab(r,c);
+  if (!isMyTurn()) return;
+
+  if (castSkill) {
+    const targets = castSkill==='LAND' ? landingCells(liftedCell.r,liftedCell.c) : getCastTargets(castSkill);
+    if (targets.some(t => t.r === r && t.c === c)) {
+      if(castSkill==='TELE'){
+        liftedCell={r,c};
+        castSkill='LAND';
+        renderAll();
+        return;
+      }
+      if(castSkill==='LAND'){
+        castSkill=null;
+        dispatchAction({type:'CAST',skill:'TELE',...liftedCell,dropR:r,dropC:c});
+        return;
+      }
+      const sk = castSkill;
+      castSkill = null;
+      dispatchAction({ type: "CAST", skill: sk, r, c });
+    } else {
+      state.log = "❌ Недопустимая цель для способности!";
+      renderAll();
+    }
+    return;
+  }
+
+  const clicked = state.board[r][c];
+  if (!selected) {
+    if (clicked && clicked.color === state.turn) {
+      if (clicked.stunned > 0) {
+        voices.cue('blocked');
+        state.log = "💫 Эта фигура оглушена!";
+        renderAll();
+        return;
+      }
+      const moves = getValidMoves(r, c);
+      if (moves.length === 0) {
+        voices.cue('blocked');
+        state.log = `⚠️ У фигуры на ${cellName(r, c)} нет доступных ходов!`;
+        renderAll();
+        return;
+      }
+      selected = { r, c };
+      renderAll();
+    }
+    return;
+  }
+
+  if (selected.r === r && selected.c === c) {
+    selected = null;
+    renderAll();
+    return;
+  }
+
+  const valid = getValidMoves(selected.r, selected.c);
+  if (valid.some(m => m.r === r && m.c === c)) {
+    const { r: r1, c: c1 } = selected;
+    selected = null;
+    dispatchAction({ type: "MOVE", r1, c1, r2: r, c2: c });
+    return;
+  }
+
+  if (clicked && clicked.color === state.turn) {
+    if (clicked.stunned > 0) {
+      voices.cue('blocked');
+      state.log = "💫 Эта фигура оглушена!";
+      renderAll();
+      return;
+    }
+    const moves = getValidMoves(r, c);
+    if (moves.length === 0) {
+      voices.cue('blocked');
+      state.log = `⚠️ У фигуры на ${cellName(r, c)} нет доступных ходов!`;
+      selected = null;
+      renderAll();
+      return;
+    }
+    selected = { r, c };
+    renderAll();
+    return;
+  }
+
+  selected = null;
+  renderAll();
+}
+
+// ==========================================
+// РАСЧЁТ ХОДОВ И ЦЕЛЕЙ СКИЛЛОВ
+// ==========================================
+function getValidMoves(r1, c1) {
+  const p = state.board[r1][c1];
+  if (!p || p.stunned > 0) return [];
+  const moves = [];
+
+  for (let r2 = 0; r2 < 8; r2++) {
+    for (let c2 = 0; c2 < 8; c2++) {
+      if (r1 === r2 && c1 === c2) continue;
+      const target = state.board[r2][c2];
+      if(p.guest && (target || isWallAt(r2,c2)))continue;
+      if(p.originalColor){
+        if(Math.max(Math.abs(r2-r1),Math.abs(c2-c1))===1)moves.push({r:r2,c:c2});
+        continue;
+      }
+      if (target && target.color === p.color) continue;
+      if (target && p.disarmed > 0) continue;
+      const wallTarget = isWallAt(r2,c2);
+
+      const dr = r2 - r1, dc = c2 - c1;
+      const ar = Math.abs(dr), ac = Math.abs(dc);
+
+      if (p.type === "P") {
+        const dir = p.color === "w" ? -1 : 1;
+        const startRow = p.color === "w" ? 6 : 1;
+        if (dc === 0 && (!target || wallTarget)) {
+          if (dr === dir) moves.push({ r: r2, c: c2 });
+          if (r1 === startRow && dr === 2 * dir && !state.board[r1 + dir][c1] && !isWallAt(r1 + dir,c1)) moves.push({ r: r2, c: c2 });
+        } else if (ac === 1 && dr === dir && (target || wallTarget)) {
+          moves.push({ r: r2, c: c2 });
+        }
+      } else if (p.type === "N") {
+        if ((ar === 1 && ac === 2) || (ar === 2 && ac === 1)) moves.push({ r: r2, c: c2 });
+      } else if (p.type === "H") {
+        const distance=Math.max(ar,ac);
+        const twoSteps=distance===2 && (p.rage || (p.scurry && !target));
+        if (distance===1 || (twoSteps && stepBetween(r1,c1,r2,c2)))
+          moves.push({r:r2,c:c2});
+      } else if (["R", "B", "Q"].includes(p.type)) {
+        if (p.type === "R" && dr !== 0 && dc !== 0) continue;
+        if (p.type === "B" && ar !== ac) continue;
+        if (p.type === "Q" && dr !== 0 && dc !== 0 && ar !== ac) continue;
+
+        const sr = Math.sign(dr), sc = Math.sign(dc);
+        let cr = r1 + sr, cc = c1 + sc, blocked = false;
+        while (cr !== r2 || cc !== c2) {
+          if (state.board[cr][cc] || isWallAt(cr,cc)) { blocked = true; break; }
+          cr += sr; cc += sc;
+        }
+        if (!blocked) moves.push({ r: r2, c: c2 });
+      }
+    }
+  }
+  return moves;
+}
+
+// For cells two steps apart, prefer the direct step, then any open common neighbour.
+function stepBetween(r1,c1,r2,c2){
+  const directR=r1+Math.sign(r2-r1), directC=c1+Math.sign(c2-c1);
+  if(!state.board[directR][directC] && !isWallAt(directR,directC))return {r:directR,c:directC};
+  for(let r=r1-1;r<=r1+1;r++) for(let c=c1-1;c<=c1+1;c++){
+    if(state.board[r]?.[c]===null && !isWallAt(r,c) && Math.max(Math.abs(r-r2),Math.abs(c-c2))===1) return {r,c};
+  }
+  return null;
+}
+
+function pullDestination(skill,hr,hc,r,c){
+  const distance=Math.max(Math.abs(r-hr),Math.abs(c-hc));
+  if(skill==='HOOK'){
+    if(distance>3 || (hr!==r && hc!==c && Math.abs(r-hr)!==Math.abs(c-hc)))return null;
+    if(!isClearSkillPath(hr,hc,r,c))return null;
+    return {r:hr+Math.sign(r-hr),c:hc+Math.sign(c-hc)};
+  }
+  if(distance===1)return {r,c};
+  return distance===2 ? stepBetween(hr,hc,r,c) : null;
+}
+
+function isClearSkillPath(r1, c1, r2, c2) {
+  const dr = r2 - r1, dc = c2 - c1;
+  const sr = Math.sign(dr), sc = Math.sign(dc);
+  let r = r1 + sr, c = c1 + sc;
+  while (r !== r2 || c !== c2) {
+    if (state.board[r][c] || isWallAt(r,c)) return false;
+    r += sr;
+    c += sc;
+  }
+  return true;
+}
+
+function needsExitCell(host){
+  return host.originalColor && host.hp>HERO_BASE.LS.atk;
+}
+function exitCells(hr,hc){
+  const cells=[];
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    if(state.board[r][c] || isWallAt(r,c))continue;
+    const dr=Math.abs(hr-r),dc=Math.abs(hc-c),distance=Math.max(dr,dc);
+    const line=distance===2 && (!dr||!dc||dr===dc) && isClearSkillPath(hr,hc,r,c);
+    cells.push({r,c,rank:distance===1?1:line?2:distance+1});
+  }
+  // An enclosed host must still release its guest without overwriting a unit.
+  cells.sort((a,b)=>a.rank-b.rank);
+  return cells.filter(t=>t.rank<=2 || t.rank===cells[0].rank);
+}
+// Only offer rays that end in a collision. A wall or the board edge ends the ray.
+function chargePath(hr,hc,dr,dc){
+  const path=[];
+  for(let r=hr+dr,c=hc+dc;r>=0&&r<8&&c>=0&&c<8;r+=dr,c+=dc){
+    if(isWallAt(r,c))break;
+    path.push({r,c});
+    if(state.board[r][c])return path;
+  }
+  return [];
+}
+function breakerImpact(skill,hr,hc,r,c){
+  const board=state.board, hero=board[hr][hc], dr=Math.sign(r-hr), dc=Math.sign(c-hc);
+  const charge=skill==='CHARGE';
+  const cells=charge?chargePath(hr,hc,dr,dc):[{r,c}];
+  const hit=cells.at(-1), victim=board[hit.r][hit.c];
+  const stop={r:hit.r-dr,c:hit.c-dc};
+  if(charge){
+    board[hr][hc]=null;
+    board[stop.r][stop.c]=hero;
+  }
+  const behind=board[hit.r+dr]?.[hit.c+dc];
+  if(victim.color!==hero.color){
+    stun(victim);
+    if(charge && behind){
+      stun(behind);
+      cells.push({r:hit.r+dr,c:hit.c+dc});
+    }
+    applyDamage(hit.r,hit.c,charge?150:80,charge?'Charge of Darkness':'Greater Bash');
+  }
+  // A lethal hit can leave an empty square or release an Infest guest.
+  let dest=hit;
+  if(board[hit.r][hit.c]===victim){
+    for(let step=1;step<=(charge?1:2);step++){
+      const a=hit.r+dr*step,b=hit.c+dc*step;
+      if(board[a]?.[b]!==null || isWallAt(a,b))break;
+      dest={r:a,c:b};
+      cells.push(dest);
+    }
+    if(dest!==hit){
+      board[hit.r][hit.c]=null;
+      board[dest.r][dest.c]=victim;
+      delete victim.shot;
+    }
+  }
+  triggerBoardAnimation({type:'skill',skill,from:charge?{r:hr,c:hc}:hit,to:charge?stop:dest,cells},false);
+}
+
+function getCastTargets(skillId) {
+  const hObj = getHero(state.turn);
+  if (!hObj) return [];
+  const { r: hr, c: hc } = hObj;
+  if(skillId==='TELE'){
+    return getCastTargets('RAZE').filter(({r,c})=>{
+      const t=state.board[r][c];
+      return t && t.color!==state.turn && !t.invis && !isWallAt(r,c);
+    });
+  }
+  if(skillId==='CHARGE'){
+    const rays=[];
+    for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++)
+      if(dr||dc)rays.push(...chargePath(hr,hc,dr,dc));
+    return rays;
+  }
+  if(skillId==='EXIT')return hObj.host && needsExitCell(hObj.host)?exitCells(hr,hc):[];
+  const targets = [];
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      if (r === hr && c === hc) continue;
+      const dr = r - hr, dc = c - hc;
+      const ar = Math.abs(dr), ac = Math.abs(dc);
+      const t = state.board[r][c];
+
+      if(skillId==='BASH'){
+        if(t && t.color!==state.turn && !t.invis && Math.max(ar,ac)===1)targets.push({r,c});
+      } else if(skillId==='SHOOT'){
+        if(t && t.color!==state.turn && !t.invis && (!ar || !ac || ar===ac) &&
+           isClearSkillPath(hr,hc,r,c)) targets.push({r,c});
+      } else if(skillId==='BLINK'){
+        if(!t && !isWallAt(r,c) && Math.max(ar,ac)===2 && (!ar || !ac || ar===ac)) targets.push({r,c});
+      } else if(skillId==='MANA_BREAK'){
+        if(t && t.color!==state.turn && FARM_BONUS[t.type] && Math.max(ar,ac)===1 &&
+           t.hp<=attackPower(hObj.p) && !isWallAt(r,c)) targets.push({r,c});
+      } else if(skillId==='INFEST'){
+        if(t && !t.guest && t.type!=='H' && t.type!=='D' && Math.max(ar,ac)<=2) targets.push({r,c});
+      } else if(skillId==='HOOK'||skillId==='DISMEMBER'){
+        if(t && t.color!==state.turn && !t.invis && pullDestination(skillId,hr,hc,r,c))targets.push({r,c});
+      } else if (skillId === "SS") {
+        if (Math.max(ar, ac) <= 4) targets.push({ r, c });
+      } else if (skillId === "METEOR" || skillId === "TORNADO") {
+        if (Math.max(ar, ac) === 1) targets.push({ r, c });
+      } else if (skillId === "ALACRITY") {
+        if (t && t.color === state.turn && t.alacrityTurns <= 0) targets.push({r,c});
+      } else if (skillId === "CS") {
+        if (Math.max(ar,ac)<=4 && t && t.color !== state.turn && !t.invis) targets.push({ r, c });
+      } else if (skillId === "RAZE") {
+        const isLine = (dr === 0 && ac >= 1 && ac <= 2) || (dc === 0 && ar >= 1 && ar <= 2);
+        const isDiag = (ar === ac && ar >= 1 && ar <= 2);
+        if ((isLine || isDiag) && isClearSkillPath(hr, hc, r, c)) targets.push({ r, c });
+      } else if (skillId === "BLAST") {
+        if (t && t.color !== state.turn && Math.max(ar, ac) <= 3 && (!ar || !ac || ar === ac) && isClearSkillPath(hr, hc, r, c)) {
+          targets.push({ r, c });
+        }
+      }
+    }
+  }
+  return targets;
+}
+
+// ==========================================
+// ВЫПОЛНЕНИЕ АТАК, УРОНА И СКИЛЛОВ
+// ==========================================
+function attackPower(p){return p.rage ? Math.round(p.atk*1.3) : p.atk}
+function emerge(r,c,late=false,dest=null){
+  const host=state.board[r][c],hero=host.guest;
+  const penalty=late && host.originalColor;
+  if(needsExitCell(host)){
+    dest=dest || exitCells(r,c)[0];
+    if(!dest){host.infest=1;return;}
+    host.color=host.originalColor;
+    delete host.originalColor;
+    delete host.guest;
+    delete host.infest;
+    host.hp-=50;
+    stun(host);
+    r=dest.r;c=dest.c;
+    state.log+=' Infest: −50 HP и оглушение на ход.';
+  }else{
+    state.log+=' Lifestealer вышел. Фигура погибла.';
+  }
+  state.board[r][c]=hero;
+  if(penalty)applyDamage(r,c,247,'Infest');
+}
+function paySkill(h,id){
+  const sp=skillsFor(h).find(s=>s.id===id);
+  h.mana-=sp.mana;
+  if(sp.cd && id!=='AIM') h.cds[id]=sp.cd;
+  // The shared log is also sent on reconnect and during break offers.
+  if(id!=='AIM'||mode!=='server')state.log=sp.name+'!';
+}
+function stun(target){
+  if(target.stunGuard)return false;
+  target.stunned=Math.max(target.stunned||0,2);
+  return true;
+}
+function applyDamage(r, c, dmg, srcName, source, reflected=false) {
+  const t = state.board[r][c];
+  if (!t) return;
+  if(mode==='lab' && t.type==='D'){
+    state.lab.last=dmg;
+    state.lab.total+=dmg;
+    state.log+=' Манекен получил '+dmg+' урона.';
+    return;
+  }
+  if(t.heroKey==='AM'||t.heroKey==='RUB'){
+    if(t.ward && !reflected){
+      delete t.ward;
+      // Ordinary hits return to the attacking piece, spells to their caster.
+      const origin=source || getHero(t.color==='w'?'b':'w');
+      state.log+=' Counterspell отразил удар!';
+      if(origin) applyDamage(origin.r,origin.c,dmg,'Counterspell',null,true);
+      return;
+    }
+    t.lastHit=dmg;
+  }
+  if(t.shot){
+    delete t.shot;
+    state.log+=' Заряд Hoodwink сорван!';
+  }
+  t.hp -= dmg;
+  state.log += ` ${srcName} (${cellName(r, c)}): -${dmg} HP!`;
+
+  if (t.hp <= 0) {
+    if(t.guest) return emerge(r,c);
+    const nextHP=REBIRTH_HP[t.rebirths||0];
+    if (t.type === "H" && t.heroKey === "WK" && nextHP && t.turnCount >= 3 && t.mana >= 150 && t.cds.s2 === 0) {
+      t.hp = nextHP;
+      t.rebirths=(t.rebirths||0)+1;
+      t.mana -= 150;
+      t.cds.s2 = 6;
+      triggerVoice({side:t.color,hero:'WK',event:'rebirth'});
+      state.log += " 💀 Wraith King возродился с "+nextHP+" HP. Осталось воскрешений: "+(REBIRTH_HP.length-t.rebirths)+".";
+    } else {
+      state.board[r][c] = null;
+      state.log += " Фигура уничтожена!";
+    }
+  }
+}
+
+function finishFreeSkill(){
+  selected=null;castSkill=null;
+  if((mode!=='lab'||state.lab.turns) && !hasTurnAction()){
+    state.log+=' Доступных действий больше нет.';
+    return endTurn();
+  }
+  syncState();renderAll();
+}
+
+function executeInstantSkill(skillId) {
+  const hObj = getHero(state.turn);
+  if (!hObj || hObj.p.stunned > 0 || !validateAction({ type: "INSTANT", skill: skillId })) return;
+  const { p: h, r: hr, c: hc } = hObj;
+
+  if(!h.invis)triggerBoardAnimation({type:'skill',skill:skillId,cells:[{r:hr,c:hc}]},false);
+  if(skillId==='STEAL'){
+    paySkill(h,skillId);
+    delete h.shot;
+    h.stolen=state.lastCast[h.color==='w'?'b':'w'];
+    state.log='Spell Steal · '+copyableSkills.get(h.stolen).name;
+
+  } else if(skillId==='COUNTER' || skillId==='RECOVER'){
+    const cost=HERO_SKILLS.AM.find(sp=>sp.id===skillId).mana;
+    h.mana-=cost;
+    h.cds.COUNTER=4;h.cds.RECOVER=4;
+    h.counterUsed=true;
+    if(skillId==='COUNTER' && h.counterCharge>=COUNTER_CHARGE)h.stunGuard=true;
+    h.counterCharge=0;
+    if(skillId==='COUNTER'){
+      h.ward=cost;
+    }else{
+      const heal=Math.min(h.maxHp-h.hp,Math.floor(h.lastHit/2));
+      h.hp+=heal;
+      state.log='Counterspell: +'+heal+' HP.';
+    }
+    delete h.lastHit;
+    return finishFreeSkill();
+  } else if(skillId==='EXIT'){
+    state.log='Infest.';
+    emerge(hr,hc);
+  } else if(skillId==='AIM'){
+    paySkill(h,skillId);
+    h.shot=SHOT_BASE;
+    return finishFreeSkill();
+  } else if(skillId==='RAGE' || skillId==='SCURRY'){
+    paySkill(h,skillId);
+    if(skillId==='RAGE') h.rage=2;
+    else h.scurry=2;
+    h.noMana=3;
+    return finishFreeSkill();
+  } else if(skillId==='ROT'){
+    paySkill(h,skillId);
+    h.rot=2;
+    return finishFreeSkill();
+  } else if (skillId === "GW") {
+    triggerBoardAnimation({ type: "skill", skill: "GW", cells: [{ r: hr, c: hc }] }, false);
+    h.mana -= 100;
+    h.cds.GW = 3;
+    h.invis = 2;
+    state.log = "👻 Ghost Walk даёт невидимость на 2 хода противника. Ход сохранён.";
+    syncState(); renderAll();
+    return;
+  } else if (skillId === "FORGE") {
+    const spawn = getForgeSpawnCell(hr,hc,state.turn);
+    if (!spawn) return;
+    h.mana -= 125;
+    h.cds.FORGE = 4;
+    const spirit = createPiece(state.turn,"P");
+    spirit.isForgeSpirit = true;
+    spirit.atk = 250;
+    state.board[spawn.r][spawn.c] = spirit;
+    triggerBoardAnimation({type:"skill",skill:"FORGE",cells:[spawn]},false);
+    state.log = `🔥 Forge Spirit призван на ${cellName(spawn.r,spawn.c)} (250 ATK)!`;
+  } else if (skillId === "REQUIEM") {
+    const requiemCells = [];
+    h.mana -= 150;
+    h.cds.s2 = REQUIEM_CD;
+    h.invis = 0;
+    state.log = "🔥 Requiem of Souls!";
+    for (let dr = -2; dr <= 2; dr++) {
+      for (let dc = -2; dc <= 2; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        const nr = hr + dr, nc = hc + dc;
+        if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+          const t = state.board[nr][nc];
+          if (t && t.color !== state.turn) {
+            requiemCells.push({ r: nr, c: nc });
+            const dist = Math.max(Math.abs(dr), Math.abs(dc));
+            if (dist === 1) {
+              stun(t);
+              applyDamage(nr, nc, 150, "Requiem");
+            } else {
+              applyDamage(nr, nc, 80, "Requiem (волна)");
+            }
+          }
+        }
+      }
+    }
+    triggerBoardAnimation({ type: "skill", skill: "REQUIEM", cells: requiemCells.length ? requiemCells : [{ r: hr, c: hc }] }, false);
+  }
+  endTurn();
+}
+
+function executeIceWall(direction) {
+  const hObj = getHero(state.turn);
+  if (!hObj || !validateAction({type:"ICEWALL",direction})) return;
+  const {p:h,r:hr,c:hc}=hObj;
+  const cells=getIceWallCells(hr,hc,direction);
+  h.mana -= 100; h.cds.ICEWALL = 4; h.invis = 0;
+  state.iceWalls.push({cells,owner:state.turn,turns:3});
+  triggerBoardAnimation({type:"skill",skill:"ICEWALL",cells},false);
+  state.log = `🧊 Ice Wall: ледяная стена из 4 клеток (${direction})!`;
+  endTurn();
+}
+
+function executeTargetSkill(skillId, r, c, dropR, dropC) {
+  const hObj = getHero(state.turn);
+  if (!hObj || !validateAction({ type: "CAST", skill: skillId, r, c, dropR, dropC })) return;
+  const { p: h, r: hr, c: hc } = hObj;
+  h.invis = 0;
+  // Для Sun Strike клетку показываем только при срабатывании в endTurn.
+  triggerBoardAnimation(skillId === "SS" ? null : { type: "skill", skill: skillId, origin:{r:hr,c:hc}, cells: [{ r, c }] }, false);
+
+  if(skillId==='TELE'){
+    paySkill(h,skillId);
+    const victim=state.board[r][c],cells=[];
+    state.board[r][c]=null;
+    state.board[dropR][dropC]=victim;
+    cells.push({r:dropR,c:dropC});
+    for(const [dr,dc] of [[-1,0],[1,0],[0,-1],[0,1]]){
+      const a=hr+dr,b=hc+dc,p=state.board[a]?.[b];
+      if(p && p.color!==h.color){
+        stun(p);
+        if(p!==victim)cells.push({r:a,c:b});
+      }
+    }
+    triggerBoardAnimation({type:'skill',skill:skillId,from:{r,c},to:{r:dropR,c:dropC},cells},false);
+    applyDamage(dropR,dropC,150,'Telekinesis');
+  } else if(skillId==='CHARGE'||skillId==='BASH'){
+    paySkill(h,skillId);
+    breakerImpact(skillId,hr,hc,r,c);
+  } else if(skillId==='EXIT'){
+    emerge(hr,hc,false,{r,c});
+  } else if(skillId==='SHOOT'){
+    const damage=h.shot;
+    h.cds.AIM=HERO_SKILLS.HW.find(sp=>sp.id==='AIM').cd;
+    delete h.shot;
+    state.log='Выстрел Sharpshooter!';
+    applyDamage(r,c,damage,'Sharpshooter');
+  } else if(skillId==='MANA_BREAK'){
+    paySkill(h,skillId);
+    return executeMove(hr,hc,r,c,true);
+  } else if(skillId==='BLINK'){
+    paySkill(h,skillId);
+    state.board[hr][hc]=null;
+    state.board[r][c]=h;
+    state.log+=' '+cellName(hr,hc)+' → '+cellName(r,c);
+  } else if(skillId==='INFEST'){
+    paySkill(h,skillId);
+    state.board[hr][hc]=null;
+    const host=state.board[r][c];
+    if(host.color!==h.color){
+      host.originalColor=host.color;
+      host.color=h.color;
+    }
+    host.guest=h;
+    host.infest=2;
+    state.log+=' Ход сохраняется.';
+    selected=null;castSkill=null;
+    syncState();renderAll();
+    return;
+  } else if(skillId==='HOOK'||skillId==='DISMEMBER'){
+    const to=pullDestination(skillId,hr,hc,r,c);
+    const hook=skillId==='HOOK';
+    paySkill(h,skillId);
+    const victim=state.board[r][c];
+    applyDamage(r,c,hook?80:250,'Урон');
+    // A killed host may have been replaced by Lifestealer.
+    if(state.board[r][c]===victim){
+      if(hook){
+        // The first decrement happens when the victim's turn starts.
+        if(stun(victim))state.log+=' Оглушение на 1 ход.';
+      }
+      if(to.r!==r || to.c!==c){
+        state.board[r][c]=null;
+        state.board[to.r][to.c]=victim;
+        state.log+=' Притяжение на '+cellName(to.r,to.c)+'.';
+        triggerBoardAnimation({type:'skill',skill:skillId,from:{r,c},to,cells:[{r,c},to]},false);
+      }
+    }
+  } else if (skillId === "SS") {
+    h.mana -= 110;
+    h.cds.SS = 3;
+    state.sunstrikes.push({ r, c, color: state.turn, turns: 2 });
+    state.log = "☀️ Подготовлен скрытый Sun Strike!";
+  } else if (skillId === "METEOR") {
+    h.mana -= 140;
+    h.cds.METEOR = 3;
+    const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
+    const meteorPath = [];
+    state.log = "☄️ Chaos Meteor!";
+    for (let step = 1; step <= 3; step++) {
+      const nr = hr + dr * step, nc = hc + dc * step;
+      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) meteorPath.push({ r: nr, c: nc });
+      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && state.board[nr][nc] && state.board[nr][nc].color !== state.turn) {
+        state.board[nr][nc].burn = 2;
+        applyDamage(nr, nc, 220, "Meteor");
+      }
+    }
+    triggerBoardAnimation({ type: "skill", skill: "METEOR", cells: meteorPath.length ? meteorPath : [{ r, c }] }, false);
+  } else if (skillId === "TORNADO") {
+    h.mana -= 120;
+    h.cds.TORNADO = INVOKER_RECIPES.QWW.cd;
+    const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
+    const tornadoPath = [];
+    state.log = "🌪 Tornado!";
+    for (let step = 1; step <= 4; step++) {
+      const nr = hr + dr * step, nc = hc + dc * step;
+      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) tornadoPath.push({ r: nr, c: nc });
+      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && state.board[nr][nc] && state.board[nr][nc].color !== state.turn) {
+        stun(state.board[nr][nc]);
+        applyDamage(nr, nc, 140, "Tornado");
+      }
+    }
+    triggerBoardAnimation({ type: "skill", skill: "TORNADO", cells: tornadoPath.length ? tornadoPath : [{ r, c }] }, false);
+  } else if (skillId === "CS") {
+    h.mana -= 90;
+    h.cds.CS = 2;
+    state.log = stun(state.board[r][c]) ? `💫 Cold Snap оглушил фигуру на 1 ход (${cellName(r,c)})!` : "Cold Snap: иммунитет к оглушению.";
+  } else if (skillId === "ALACRITY") {
+    const ally = state.board[r][c];
+    h.mana -= 100; h.cds.ALACRITY = 3;
+    const bonus = Math.max(1, Math.round(ally.atk * 0.20));
+    ally.atk += bonus;
+    ally.alacrityBonus = (ally.alacrityBonus || 0) + bonus;
+    ally.alacrityTurns = 3;
+    state.log = `⚡ Alacrity: ${cellName(r,c)} получает +20% атаки на 2 хода!`;
+    selected=null;castSkill=null;
+    syncState();renderAll();
+    return;
+  } else if (skillId === "RAZE") {
+    h.mana -= 75;
+    h.cds.s1 = 2;
+    state.log = `💥 Shadowraze (${cellName(r, c)})!`;
+    if (state.board[r][c] && state.board[r][c].color !== state.turn) {
+      applyDamage(r, c, 270, "Койл");
+    } else {
+      state.log += " В молоко!";
+    }
+  } else if (skillId === "BLAST") {
+    h.mana -= 100;
+    h.cds.s1 = 3;
+    stun(state.board[r][c]);
+    state.log = `⚡ Wraithfire Blast (${cellName(r, c)})!`;
+    applyDamage(r, c, 150, "Blast");
+  }
+  endTurn();
+}
+
+function executeMove(r1, c1, r2, c2, farm=false) {
+  if (!validateAction({ type: "MOVE", r1, c1, r2, c2 })) return;
+  const attacker = state.board[r1][c1];
+  delete attacker.shot;
+  const target = state.board[r2][c2];
+  if (isWallAt(r2,c2)) {
+    attacker.disarmed = 2;
+    triggerBoardAnimation({type:"skill",skill:"CS",cells:[{r:r2,c:c2},{r:r1,c:c1}]},false);
+    state.log = `🧊 ${cellName(r1,c1)} наткнулась на Ice Wall и заморожена: двигаться можно, атаковать нельзя!`;
+    endTurn();
+    return;
+  }
+  if (attacker.disarmed > 0 && target) {
+    state.log = `🧊 Фигура на ${cellName(r1,c1)} заморожена и не может атаковать!`;
+    endTurn();
+    return;
+  }
+
+  if (attacker.type === "H" && target) attacker.invis = 0;
+  const hiddenMove = attacker.invis > 0;
+  state.log = hiddenMove ? "👻 Invoker переместился в невидимости." :
+    `${attacker.color === "w" ? "⚪" : "⚫"} ${cellName(r1, c1)} → ${cellName(r2, c2)}.`;
+
+  if (target) {
+    const beforeLives=target.rebirths||0;
+    applyDamage(r2, c2, attackPower(attacker), "Атака", {r:r1,c:c1});
+    if(attacker.heroKey==='LS' && target.hp<=0){
+      const heal=Math.min(attacker.maxHp-attacker.hp,Math.round(attacker.maxHp*LS_HEAL_PERCENT/100));
+      if(heal>0){
+        attacker.hp+=heal;
+        state.log+=' Вампиризм +'+heal+' HP.';
+      }
+    }
+    if(farm && target.hp<=0){
+      const atk=target.isForgeSpirit ? 0 : FARM_BONUS[target.type];
+      const refund=target.type==='P' && !target.isForgeSpirit ? 30 : 35;
+      const gained=Math.min(refund,attacker.maxMana-attacker.mana);
+      attacker.atk+=atk;
+      attacker.mana+=gained;
+      state.log+=' Mana Break: '+(atk?'+'+atk+' атаки, ':'')+'+'+gained+' MP.';
+      if(doubleReady(attacker)){
+        const heal=Math.min(DOUBLE_HEAL,attacker.maxHp-attacker.hp);
+        attacker.hp+=heal;
+        delete attacker.breakTurn;
+        state.log+=' Двойное убийство! +'+heal+' HP.';
+      }else attacker.breakTurn=attacker.turnCount;
+    }
+    if (!state.board[r2][c2]) {
+      triggerBoardAnimation({ type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
+      state.board[r2][c2] = attacker;
+      state.board[r1][c1] = null;
+      if (attacker.type === "H" && attacker.heroKey === "SF") {
+        attacker.atk = Math.min(380, attacker.atk + 25);
+        state.log += " (+25 ATK за душу)";
+      }
+    } else {
+      return endTurn(false,0,{ type: "skill", skill: farm?"MANA_BREAK":"ATTACK", from:{r:r1,c:c1}, reborn:target.rebirths>beforeLives, cells: [{ r: r2, c: c2 }] });
+    }
+  } else {
+    triggerBoardAnimation(hiddenMove ? null : { type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
+    state.board[r2][c2] = attacker;
+    state.board[r1][c1] = null;
+  }
+  endTurn();
+}
+
+function hasTurnAction(){
+  const hero=getHero(state.turn);
+  if(!hero)return false;
+  if(hero.host)return true; // Exit remains available even when the host cannot move.
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    if(state.board[r][c]?.color===state.turn && getValidMoves(r,c).length)return true;
+  }
+  const h=hero.p;
+  if(h.stunned)return false;
+  if(h.heroKey==='INV')return true; // Orbs are always free.
+  if(h.stolen==='ICEWALL' && ['up','down','left','right'].some(direction=>validateAction({type:'ICEWALL',direction})))return true;
+  const skills=skillsFor(h) || (h.heroKey==='SF'
+    ? [{id:'RAZE',target:true},{id:'REQUIEM'}] : [{id:'BLAST',target:true}]);
+  return skills.some(({id:skill,target})=>target
+    ? getCastTargets(skill).some(({r,c})=>validateAction({type:'CAST',skill,r,c,dropR:r,dropC:c}))
+    : validateAction({type:'INSTANT',skill}));
+}
+
+function endTurn(manual=false,skips=0,strike=null) {
+  function delayedEffect(fx){
+    if(strike)(strike.extra??=[]).push(fx);
+    else triggerBoardAnimation(fx,false);
+  }
+  if(strike)triggerBoardAnimation(strike,false);
+  if(mode==='lab' && !state.lab.turns && !manual){
+    selected=castSkill=null;
+    renderAll();return;
+  }
+  if(!skips)settle();
+  selected=null;castSkill=null;
+  const actor=getHero(state.turn);
+  if(actor){
+    const {p,r,c,host}=actor;
+    // Healing is only available during the turn following a hit.
+    delete p.lastHit;
+    if(p.heroKey==='AM'||p.stolen==='COUNTER')p.counterCharge=Math.min(COUNTER_CHARGE,(p.counterCharge||0)+1);
+    if(p.rage) p.rage--;
+    if(p.scurry) p.scurry--;
+    if(host && --host.infest===0) emerge(r,c,true);
+    if(p.rot){
+      p.rot--;
+      const cells=[];
+      for(let i=r-1;i<=r+1;i++) for(let j=c-1;j<=c+1;j++){
+        const enemy=state.board[i]?.[j];
+        if(enemy && enemy.color!==p.color){
+          cells.push({r:i,c:j});
+          applyDamage(i,j,60,'Rot');
+        }
+      }
+      if(cells.length) delayedEffect({type:'skill',skill:'ROT',cells});
+    }
+  }
+  const nextSS = [];
+  for (const ss of state.sunstrikes) {
+    if (ss.turns - 1 <= 0) {
+      const t = state.board[ss.r][ss.c];
+      delayedEffect({type:"skill",skill:"SS",cells:[{r:ss.r,c:ss.c}]});
+      if (t && t.color !== ss.color) {
+        applyDamage(ss.r, ss.c, 280, "☀️ Sun Strike");
+      } else {
+        state.log += ` ☀️ Sun Strike (${cellName(ss.r, ss.c)}) ударил в пустую клетку.`;
+      }
+    } else {
+      nextSS.push({ ...ss, turns: ss.turns - 1 });
+    }
+  }
+  state.sunstrikes = nextSS;
+
+  const wHero = getHero("w");
+  const bHero = getHero("b");
+  if (mode!=='lab' && (!wHero || !bHero)) {
+    state.winner = !wHero ? "b" : "w";
+    syncState();
+    renderAll();
+    return;
+  }
+
+  state.turn = state.turn === "w" ? "b" : "w";
+  if(format!=='R')state.time[state.turn]=budget();
+  tickStart=performance.now();
+  state.iceWalls = (state.iceWalls || []).map(w => ({...w,turns:w.turns-1})).filter(w=>w.turns>0);
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = state.board[r][c];
+      if (!p) continue;
+      if (p.color === state.turn) {
+        // Do not earn a charge tick for a turn spent stunned.
+        if(p.shot) p.shot=p.stunned>0 ? SHOT_BASE : Math.min(SHOT_MAX,p.shot+SHOT_GAIN);
+        if (p.stunned > 0) p.stunned--;
+        if (p.coldSnap > 0) p.coldSnap--;
+        if (p.disarmed > 0) p.disarmed--;
+        if (p.alacrityTurns > 0) {
+          p.alacrityTurns--;
+          if (p.alacrityTurns === 0 && p.alacrityBonus > 0) {
+            p.atk = Math.max(1,p.atk-p.alacrityBonus);
+            p.alacrityBonus = 0;
+          }
+        }
+        if (p.burn > 0) {
+          p.burn--;
+          applyDamage(r, c, 50, "🔥 Горение");
+        }
+        const hero=state.board[r][c]?.guest || state.board[r][c];
+        if (hero?.type === "H") {
+          delete hero.ward;
+          delete hero.counterUsed;
+          delete hero.stunGuard;
+          hero.turnCount++;
+          if (hero.invis > 0) hero.invis--;
+          if (hero.noMana) hero.noMana--;
+          else hero.mana = Math.min(hero.maxMana, hero.mana + HERO_BASE[hero.heroKey].regen);
+          for (const k in hero.cds) {
+            if (hero.cds[k] > 0) hero.cds[k]--;
+          }
+        }
+      }
+    }
+  }
+
+  if(mode==='lab'){
+    if(state.turn==='b' && (!state.lab.turns || !getHero('b')))return endTurn(true);
+  }else if (!getHero("w") || !getHero("b")) {
+    state.winner = !getHero("w") ? "b" : "w";
+  }
+  // Advance effects once, without charging the blocked side's clock.
+  if(skips<2 && !state.winner && getHero(state.turn) && (mode!=='lab'||state.lab.turns) && !hasTurnAction()){
+    triggerVoice({side:state.turn,hero:'ui',event:'blocked'});
+    state.log+=' Нет действий. '+(state.turn==='w'?'Белые':'Чёрные')+' пропускают ход.';
+    return endTurn(true,skips+1);
+  }
+
+  syncState();
+  renderAll();
+}
+
+// Режимы используют одни и те же правила боя.
+const el=id=>document.getElementById(id);
+el('matchStats').ontoggle=()=>fetchStats()
+for(const id of ['statsMode','statsVersion','reloadStats'])el(id)[id==='reloadStats'?'onclick':'onchange']=()=>fetchStats()
+const formats={
+ T:{name:'TURBO',color:'#67e6bb',icon:'M14 1 4 14h7L9 23l11-14h-7z',sub:'15 с на ход · 4 героя',info:'Shadow Fiend, Wraith King, Lifestealer и Pudge. Без рейтинга.'},
+ A:{name:'ALL PICK',color:'#88bfff',icon:'M5 2h14l-2 5H7zm2 7h10v6l3 5H4l3-5zm-4 13h18v2H3z',sub:'30 с на ход · Все герои',info:'Обычная партия без рейтинга. Ориентир — 10–20 минут.'},
+ R:{name:'RANKED',color:'#ffd183',icon:'M2 5l5 5 5-8 5 8 5-5-3 13H5zm3 15h14v2H5z',sub:RANKED_MINUTES+' мин каждому · Бан и выбор',info:'Чёрные могут исключить героя и выбирают первыми. Автоподбор через Telegram · ±25 MMR. По коду — без рейтинга.'}
+};
+let format='T', ban=null, saved=false, thinking=false, tickStart=0, busy=false;
+const storageKey='dc.demo.profile.2';
+let profile={mmr:1000,games:0,wins:0,history:[]}, inventory=[];
+try{
+ const data=JSON.parse(localStorage.getItem(storageKey));
+ if(data && Number.isFinite(data.mmr) && Array.isArray(data.history))profile=data;
+}catch{}
+function showProfile(){
+ el('profile').textContent='История на устройстве';
+ const box=el('history');box.replaceChildren();
+ for(const line of profile.history){
+   const parts=line.split(' · '), result=parts.pop();
+   recordRow(box,parts.join(' · '),result);
+ }
+ if(!profile.history.length)box.textContent='Здесь появятся последние 15 партий.';
+}
+function choose(k){
+ if(busy)return;
+ format=k;
+ const f=formats[k];
+ for(const key of Object.keys(formats))el('fmt'+key).setAttribute('aria-pressed',String(key===k));
+ el('description').textContent=f.info;
+ el('queue').classList.toggle('hidden',k!=='R');
+ el('bot').classList.toggle('hidden',k==='R');
+ el('local').classList.toggle('hidden',k==='R');
+ el('pickMode').textContent=f.name;
+ el('pickMode').style.color=f.color;
+ for(const key of Object.keys(HERO_BASE)) el('card-'+key).classList.toggle('hidden',k==='T'&&!TURBO_HEROES.includes(key));
+ document.querySelector('.hero-grid').style.gridTemplateColumns=k==='T'?'1fr 1fr':'repeat(3,1fr)';
+ el('modeName').textContent=f.name;
+ el('modeName').style.color=f.color;
+}
+function lockLobby(flag){
+ busy=flag;
+ document.querySelectorAll('#screen-lobby button:not(.voice-toggle),#screen-lobby input').forEach(b=>b.disabled=flag);
+}
+function allowed(key){
+ return Object.hasOwn(HERO_BASE,key) && (format!=='T'||TURBO_HEROES.includes(key)) && (format!=='R'||(ban!==null&&key!==ban));
+}
+function draft(){
+ const waiting=mode==='online'&&!paired;
+ const banning=format==='R'&&ban===null;
+ const turn=picks.b?'w':'b';
+ const mine=!waiting&&(mode==='hotseat'||mySide===turn);
+ el('skip').classList.toggle('hidden',!(banning&&mine));
+ for(const key of Object.keys(HERO_BASE)){
+   const card=el('card-'+key);
+   card.classList.toggle('picked',key===picks.b);
+   card.setAttribute('aria-disabled',String(!mine||key===picks.b||(!banning&&!allowed(key))));
+ }
+ const side=turn==='b'?'чёрных':'белых';
+ el('pick-turn-label').textContent=waiting?'Ждём второго игрока':
+   banning?(mine?'Кого исключить для обоих игроков?':'Чёрные выбирают бан…'):
+   mine?'Выбери героя за '+side:turn==='b'?'Чёрные выбирают героя…':'Белые выбирают героя…';
+ el('pick-status').textContent=(ban?'Бан — '+HERO_BASE[ban].name+'. ':'')+
+   (picks.b?(mode==='bot'?'Бот выбрал ':'Чёрные выбрали ')+HERO_BASE[picks.b].name+'. Герой занят.':'Чёрные выбирают первыми. Белые ходят первыми.');
+}
+function sendBan(key){
+ if(format!=='R'||mySide!=='b'||ban!==null)return;
+ sendNetMsg({type:'BAN',key});
+}
+function startBot(){
+ if(format==='R'||busy)return;
+ startHotseat();mode='bot';
+ picks.b=Math.random()<.5?'SF':'WK';
+ draft();
+}
+function record(){
+ if(saved)return;
+ saved=true;
+ const win=state.winner===mySide;
+ const side=mode==='hotseat'?state.winner:mySide;
+ voices.stop();
+ if(side===state.winner)voices.cue('win');
+ else voices.play({hero:picks[side],event:'loss'});
+ const result=mode==='hotseat'?(state.winner==='w'?'Победили белые':'Победили чёрные'):win?'Победа':'Поражение';
+ let suffix=ranked?(win?' +25 MMR':' −25 MMR'):'';
+ if(mode!=='online'){
+ profile.history.unshift(new Date().toLocaleDateString('ru-RU')+' · '+formats[format].name+' · '+({bot:'бот',hotseat:'вдвоём',online:'онлайн'})[mode]+' · '+result+suffix);
+ profile.history.length=Math.min(15,profile.history.length);
+ try{localStorage.setItem(storageKey,JSON.stringify(profile))}catch{suffix+=' · Сохранение недоступно'}
+ }
+ el('result').textContent=result+suffix;
+ el('result').classList.remove('hidden');
+ el('quit').classList.add('hidden');
+}
+const roomSeconds=0; // Local games use the mode default. Online clocks are authoritative on the server.
+const budget=()=>roomSeconds?roomSeconds*1000:format==='T'?15000:format==='A'?30000:RANKED_MINUTES*60_000;
+function left(side){
+ return Math.max(0,state.time[side]-(state.turn===side&&!state.winner&&!state.paused?performance.now()-tickStart:0));
+}
+function settle(){
+ if(!state||state.winner)return;
+ state.time[state.turn]=left(state.turn);
+ tickStart=performance.now();
+}
+function finish(loser,why){
+ if(!state||state.winner)return;
+ settle();state.paused=false;state.offer=null;pauseUntil=0;state.winner=loser==='w'?'b':'w';
+ state.reason=why;
+ state.log=(loser==='w'?'Белые':'Чёрные')+(why==='clock'?' проиграли по времени.':' сдались.');
+ syncState();renderAll();
+}
+function quitGame(){
+ if(!state||state.winner||!confirm('Сдаться и завершить партию?'))return;
+ if(mode==='online')sendNetMsg({type:'RESIGN'});
+ else finish(activeControlSide(),'quit');
+}
+function clockText(ms){
+ const n=Math.ceil(ms/1000);
+ return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+}
+let lastPauseSync=0;
+function updateClock(){
+ if(mode==='lab')return false;
+ if(!state||state.winner)return;
+ if(state.paused){
+  const remaining=Math.max(0,pauseUntil-Date.now());
+  if(!remaining&&mode!=='online')resumeMatch();
+  else{
+   el('socialText').textContent=remaining?'Пауза · '+clockText(remaining):'Синхронизация…';
+   if(!remaining&&Date.now()-lastPauseSync>2000){
+    lastPauseSync=Date.now();probeMatch(true);
+   }
+  }
+ }
+ const ms=left(state.turn);
+ el('clock').textContent=format==='R'?'○ '+clockText(left('w'))+'  ● '+clockText(left('b')):clockText(ms);
+ el('clock').style.color=ms<=5000?'#ff806c':'#d7e5f7';
+ if(state.paused||ms>0||mode==='online')return false;
+ if(format==='R')finish(state.turn,'clock');
+ else{
+  state.log='Время вышло. Пропуск хода.';
+  selected=null;castSkill=null;endTurn();
+ }
+ return true;
+}
+
+function botPlay(){
+ thinking=false;
+ if(mode!=='bot'||!state||state.winner||state.turn!=='b'||updateClock())return;
+ const hero=getHero('b'),enemy=getHero('w'),options=[];
+ const visible=p=>p&&p.color==='w'&&!p.invis;
+ const value=(p,d)=>Math.min(p.hp,d)+(d>=p.hp?(p.type==='H'?9000:p.atk):0)+(p.type==='H'?150:0);
+ function add(action,score){options.push({action,score:score+Math.random()*22})}
+ const danger=new Set();
+ state.board.forEach((row,r)=>row.forEach((p,c)=>{
+  if(visible(p)){
+   if(p.type==='P'){danger.add((r-1)*8+c+1);danger.add((r-1)*8+c-1)}
+   else for(const t of getValidMoves(r,c))danger.add(t.r*8+t.c);
+  }
+ }));
+ state.board.forEach((row,r1)=>row.forEach((p,c1)=>{
+  if(p?.color!=='b')return;
+  for(const {r:r2,c:c2} of getValidMoves(r1,c1)){
+   const t=state.board[r2][c2];
+   if(t&&!visible(t))continue;
+   let score=t?value(t,p.atk):4*(r2-r1)+12-3*Math.abs(3.5-c2);
+   if(enemy&&!enemy.p.invis&&!t)score+=5*(Math.abs(enemy.r-r1)+Math.abs(enemy.c-c1)-Math.abs(enemy.r-r2)-Math.abs(enemy.c-c2));
+   if(danger.has(r2*8+c2)&&(!t||t.hp<=p.atk))score-=p.atk*.55;
+   if(isWallAt(r2,c2))score=-500;
+   add({type:'MOVE',r1,c1,r2,c2},score);
+  }
+ }));
+ const skill=hero.p.heroKey==='SF'?'RAZE':'BLAST';
+ for(const {r,c} of getCastTargets(skill)){
+  const t=state.board[r][c],a={type:'CAST',skill,r,c};
+  if(visible(t)&&validateAction(a))add(a,value(t,skill==='RAZE'?270:150)+55);
+ }
+ const ult={type:'INSTANT',skill:'REQUIEM'};
+ if(validateAction(ult)){
+  let score=0;
+  state.board.forEach((row,r)=>row.forEach((p,c)=>{
+   const d=Math.max(Math.abs(r-hero.r),Math.abs(c-hero.c));
+   if(visible(p)&&d<=2)score+=value(p,d===1?150:80);
+  }));
+  if(score)add(ult,score);
+ }
+ options.sort((a,b)=>b.score-a.score);
+ if(options.length)handleRemoteAction(options[0].action);
+ else {state.log='У бота нет хода.';endTurn()}
+}
+// Only the host changes the break state. A revision ties replies to one offer.
+let pauseUntil=0, bubbleTimer;
+const reactions=[
+ ['😂','Ха-ха!'],['😴','Я уснул'],['🤡','Цирк!'],
+ ['🫣','Ой-ой…'],['😏','Это всё?'],['🧠','Гений!'],
+ ['💀','В таверну!'],['🔥','Красиво!'],['🤝','GG']
+];
+const pinFiles={
+ pin_742ypod:'assets/pin_742ypod.jpg',
+ pin_dislike:'assets/pin_dislike.jpg',
+ pin_like:'assets/pin_like.jpg',
+ pin_patrik_blya:'assets/pin_patrik_blya.jpg',
+ pin_qcoldovod:'assets/pin_qcoldovod.jpg',
+ pin_saturaet:'assets/pin_saturaet.jpg',
+ pin_spilysjary:'assets/pin_spilysjary.jpg',
+ pin_viblyadok:'assets/pin_viblyadok.jpg',
+
+ pin_pososisticker:'assets/pin_pososisticker.webm',pin_stickeranime:'assets/pin_stickeranime.webm',
+ pin_no_no_no:'assets/pin_no-no-no.webp',pin_laugh:'assets/pin_laugh.webp',pin_blushing:'assets/pin_blushing.webp',
+ pin_yui:'assets/pin_yui.webp',pin_no_no_no_cry:'assets/pin_no-no-no_cry.webp'
+};
+const pinLabels={
+ pin_742ypod:'Патрик с водой',
+ pin_dislike:'Дизлайк',
+ pin_like:'Лайк',
+ pin_patrik_blya:'Патрик на крючке',
+ pin_qcoldovod:'Маска',
+ pin_saturaet:'Улыбка',
+ pin_spilysjary:'С пылу с жару',
+ pin_viblyadok:'Роналду',
+
+ pin_pososisticker:'Пин 1',pin_stickeranime:'Пин 2',pin_no_no_no:'Не-не-не',pin_laugh:'Смех',
+ pin_blushing:'Смущение',pin_yui:'Yui ♡',pin_no_no_no_cry:'Не-не-не · слёзы'
+};
+const reactionPins=[
+ [9,'pin_pososisticker'],[10,'pin_stickeranime'],[11,'pin_no_no_no'],[12,'pin_laugh'],
+ [13,'pin_blushing'],[14,'pin_yui'],[15,'pin_no_no_no_cry'],
+ [16,'pin_742ypod'],[17,'pin_dislike'],[18,'pin_like'],[19,'pin_patrik_blya'],[20,'pin_qcoldovod'],[21,'pin_saturaet'],[22,'pin_spilysjary'],[23,'pin_viblyadok']
+];
+const reactionPinById=Object.fromEntries(reactionPins.map(([id,item])=>[id,item]));
+function createPinMedia(item,className='',cssText=''){
+ const src=pinFiles[item],isImage=!src.endsWith('.webm');
+ const media=document.createElement(isImage?'img':'video');media.src=src;
+ if(isImage){media.decoding='async';media.alt=pinLabels[item]||'Пин'}
+ else{media.autoplay=true;media.loop=true;media.muted=true;media.playsInline=true}
+ media.className=className;media.style.cssText=cssText;
+ return media;
+}
+function changeSkin(item,equip){
+ if(savingSkin||busy)return;
+ if(!sendNetMsg({type:'EQUIP_SKIN',item,equip})){
+   el('redeemStatus').textContent='Нет связи с сервером. Попробуй после подключения.';
+   return;
+ }
+ savingSkin=true;
+ el('redeemStatus').textContent='Сохраняем выбор…';
+ el('inventoryItems').querySelectorAll('button').forEach(button=>button.disabled=true);
+}
+function inventoryHeading(title,count){
+ const heading=document.createElement('h3'), total=document.createElement('small');
+ total.textContent=count;
+ heading.append(title,total);
+ return heading;
+}
+function inventoryItem(item){
+ const skin=skinCatalog[item], {frame,rarity}=itemStyle(item);
+ const entry=document.createElement('div');
+ entry.className='inventory-item';
+ const media=skin?document.createElement('img'):createPinMedia(item);
+ if(skin)media.src=assetUrl(skin.file);
+ media.className=frame;
+ const info=document.createElement('div'), title=document.createElement('strong'), tag=document.createElement('span');
+ title.textContent=skin?skin.name:pinLabels[item];
+ tag.className='rarity '+rarity;
+ tag.textContent=(rarity==='unique'?'✦ ':'')+rarityLabels[rarity];
+ info.append(title,tag);
+ entry.append(media,info);
+ if(skin){
+   const worn=equippedSkins[skin.hero]===item;
+   entry.classList.add('skin-item');
+   if(worn){
+     entry.classList.add('equipped');
+     const status=document.createElement('div');
+     status.className='worn';
+     status.textContent='✓ Надет';
+     info.append(status);
+   }
+   const button=document.createElement('button');
+   button.type='button';
+   button.className=worn?'btn':'btn btn-green';
+   button.textContent=worn?'Снять':'Надеть';
+   button.setAttribute('aria-label',button.textContent+' '+skin.name);
+   button.disabled=savingSkin||busy;
+   button.onclick=()=>changeSkin(item,!worn);
+   entry.append(button);
+ }
+ return entry;
+}
+el('inventory').addEventListener('toggle',renderInventory);
+function renderInventory(){
+ const box=el('inventoryItems');
+ box.replaceChildren();
+ if(!el('inventory').open)return;
+ if(leader){
+   const button=document.createElement('button');
+   button.className='btn';
+   button.textContent='№1 · Чёрный вихрь — '+(wearFrame?'Снять':'Надеть');
+   button.onclick=()=>{
+     wearFrame=!wearFrame;
+     try{localStorage.setItem('dc.demo.frame',String(wearFrame))}catch{}
+     renderInventory();
+   };
+   box.append(button);
+ }
+ const skins=inventory.filter(item=>Object.hasOwn(skinCatalog,item));
+ const pins=inventory.filter(item=>Object.hasOwn(pinFiles,item));
+ if(skins.length){
+   box.append(inventoryHeading('Скины',skins.length),...skins.map(inventoryItem));
+ }
+ if(pins.length){
+   const grid=document.createElement('div');
+   grid.className='pin-grid';
+   grid.append(...pins.map(inventoryItem));
+   box.append(inventoryHeading('Пины',pins.length),grid);
+ }
+ if(!box.childNodes.length)box.textContent='Введи код в Telegram, чтобы получить пин или скин.';
+}
+function redeemCode(){
+ if(!connected)return el('redeemStatus').textContent='Сначала открой игру через Telegram и подключись к серверу.';
+ sendNetMsg({type:'REDEEM',code:el('redeemCode').value});
+}
+const nextFace={w:0,b:0};
+function toggleFaces(open=el('faceList').classList.contains('hidden')){
+ el('faceList').classList.toggle('hidden',!open);
+ el('faces').setAttribute('aria-expanded',String(open));
+ renderReactionPins();
+}
+function bubble(text){
+ clearTimeout(bubbleTimer);
+ if(typeof text==='object'&&text?.item&&pinFiles[text.item]){
+   const media=createPinMedia(text.item,'','width:84px;height:84px;object-fit:contain;display:block');
+   const box=el('bubble');box.replaceChildren(media);box.classList.remove('hidden');
+   bubbleTimer=setTimeout(()=>{box.classList.add('hidden');box.replaceChildren()},2400);return;
+ }
+ el('bubble').textContent=text;
+ el('bubble').classList.remove('hidden');
+ bubbleTimer=setTimeout(()=>el('bubble').classList.add('hidden'),2400);
+}
+function react(side,id){
+ const item=reactionPinById[id];
+ if(!Number.isInteger(id)||id<0||(id<9&&!reactions[id])||(id>=9&&!item)||performance.now()<nextFace[side])return;
+ nextFace[side]=performance.now()+3000;
+ if(side===mySide){
+  toggleFaces(false);
+  if(!connected)return bubble('Нет связи с соперником');
+  if(item&&!inventory.includes(item))return;
+  sendNetMsg({type:'FACE',id});
+  el('faces').disabled=true;
+  setTimeout(()=>el('faces').disabled=false,3000);
+ }
+ if(item)bubble({item});
+ else bubble((side===mySide?'Ты · ':'Соперник · ')+reactions[id].join(' '));
+}
+reactions.forEach(([icon,label],id)=>{
+ const button=document.createElement('button');
+ button.innerHTML='<b>'+icon+'</b>'+label;
+ button.onclick=()=>react(mySide,id);
+ el('faceList').appendChild(button);
+});
+function renderReactionPins(){
+ const list=el('faceList');
+ list.querySelectorAll('[data-pin]').forEach(button=>button.remove());
+ if(list.classList.contains('hidden'))return;
+ for(const [id,item] of reactionPins){
+  if(!inventory.includes(item))continue;
+  const button=document.createElement('button');button.type='button';button.className='pin-option';button.dataset.pin=item;
+  button.setAttribute('aria-label',pinLabels[item]+' отправить');
+  const media=createPinMedia(item,'dev-pin '+itemStyle(item).frame,'width:42px;height:42px;object-fit:contain');
+  button.title=pinLabels[item];button.append(media);button.onclick=()=>react(mySide,id);list.appendChild(button);
+ }
+}
+function durationOK(s){return Number.isInteger(s)&&s>=1&&s<=3600}
+function validBreak(s){
+ const o=s.offer;
+ return Number.isSafeInteger(s.revision)&&s.revision>=0&&typeof s.paused==='boolean'&&
+  (o===null||(['w','b'].includes(o?.by)&&(s.paused?o.seconds===0:durationOK(o.seconds))));
+}
+function renderSocial(){
+ const visible=mode==='online'&&!state.winner;
+ el('social').classList.toggle('hidden',!visible);
+ const o=state.offer, mine=o?.by===mySide;
+ if(!visible||o||state.paused)el('breakDialog').close();
+ if(!visible)return;
+ el('social').classList.toggle('paused',state.paused);
+ el('alarm').disabled=!!o;
+ el('alarm').textContent=state.paused?'▶':'⏰';
+ el('alarm').setAttribute('aria-label',state.paused?'Предложить продолжить игру':'Предложить перерыв');
+ el('alarm').onclick=()=>state.paused?breakCommand('propose',0):el('breakDialog').showModal();
+ el('socialText').textContent=state.paused?'Пауза · '+clockText(Math.max(0,pauseUntil-Date.now())):'Перерыв и реакции';
+ el('offerRow').classList.toggle('hidden',!o&&!state.paused);
+ el('yes').classList.toggle('hidden',!!mine);
+ el('no').classList.toggle('hidden',!o);
+ el('yes').textContent=o?'Да':'Продолжить';
+ el('yes').onclick=()=>o?breakCommand('accept'):breakCommand('propose',0);
+ el('no').textContent=mine?'Отозвать':'Нет';
+ el('offerLabel').textContent=!o?'Оба на месте?':mine?
+  (state.paused?'Ждём ответа…':'Ждём ответа · '+clockText(o.seconds*1000)):
+  (state.paused?'Продолжить игру?':'Перерыв на '+clockText(o.seconds*1000)+'?');
+}
+el('breakForm').oninput=()=>el('mins').setCustomValidity('');
+el('breakForm').onsubmit=e=>{
+ e.preventDefault();
+ const seconds=el('mins').valueAsNumber*60+el('secs').valueAsNumber;
+ if(!durationOK(seconds)){
+  el('mins').setCustomValidity('Выбери от 1 секунды до 60 минут');
+  el('mins').reportValidity();return;
+ }
+ el('breakDialog').close();
+ breakCommand('propose',seconds);
+};
+function breakCommand(command,seconds){
+ if(!connected)return bubble('Нет связи с соперником');
+ const msg={type:'BREAK',command,seconds,revision:state.revision};
+ sendNetMsg(msg);
+}
+function resumeMatch(){
+ // Charge only the time elapsed after automatic expiry, even in a background tab.
+ tickStart=performance.now()-Math.max(0,Date.now()-pauseUntil);
+ state.paused=false;
+ state.offer=null;
+ state.revision++;
+ pauseUntil=0;
+ syncState();renderAll();
+}
+function hostBreak(by,msg){
+ if(updateClock()||state.winner||msg.revision!==state.revision)return;
+ const o=state.offer;
+ if(msg.command==='propose'){
+  if(o||(state.paused?msg.seconds!==0:!durationOK(msg.seconds)))return;
+  state.offer={by,seconds:msg.seconds};
+ }else if(o&&msg.command==='dismiss'){
+  state.offer=null;
+ }else if(o&&msg.command==='accept'&&o.by!==by){
+  if(state.paused)return resumeMatch();
+  settle();
+  state.paused=true;
+  pauseUntil=Date.now()+o.seconds*1000;
+  state.offer=null;
+  state.revision++;
+  selected=null;castSkill=null;
+  syncState();renderAll();return;
+ }else return;
+ // Offers alone must not reset selection, pending moves or either clock.
+ state.revision++;
+ sendNetMsg({type:'OFFER',offer:state.offer,revision:state.revision});
+ renderSocial();
+}
+
+function matchUI(){
+ if(mode==='lab' && state.lab){labUI();return}
+ renderSocial();
+ if(state.winner){record();return}
+ if(mode==='bot'&&state.turn==='b'&&!thinking){
+  const game=state;thinking=true;setTimeout(()=>{if(state===game)botPlay()},650);
+ }
+}
+for(const [k,f] of Object.entries(formats)){
+ const btn=document.createElement('button');
+ btn.className='format';btn.id='fmt'+k;btn.style.setProperty('--tone',f.color);
+ btn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+f.icon+'"/></svg><span><strong>'+f.name+'</strong><small>'+f.sub+'</small></span>';
+ btn.onclick=()=>choose(k);el('formats').appendChild(btn);
+}
+function refreshBotLink(){
+  el('botLink').classList.toggle('hidden',!!telegramLaunch.initData());
+}
+refreshBotLink();
+for(const link of document.querySelectorAll('#networks a, #botLink')){
+  link.addEventListener('click',event=>{
+    const app=window.Telegram?.WebApp;
+    if(!app?.initData)return;
+    const open=link.hostname==='t.me' ? app.openTelegramLink : app.openLink;
+    if(open){
+      try{open.call(app,link.href);event.preventDefault()}catch{}
+    }
+  });
+}
+choose('T');showProfile();setInterval(updateClock,150);
+// Start the socket before images finish loading. Keep the SDK fallback for launches without a signed fragment.
+const sdk=el('telegram-sdk');
+if(window.Telegram?.WebApp)telegramReady();
+else sdk.addEventListener('load',telegramReady,{once:true});
+if(telegramLaunch.initData() || window.Telegram?.WebApp)connect();
+else {
+  sdk.addEventListener('load',connect,{once:true});
+  sdk.addEventListener('error',connect,{once:true});
+  window.addEventListener('load',connect,{once:true});
+}
+
+</script>
+</body>
+</html>
