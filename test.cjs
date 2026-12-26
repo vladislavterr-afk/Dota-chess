@@ -111,6 +111,8 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  assert.equal(player.history[0].won,true)
  assert.equal((await k.read('PROFILE')).player.mmr,975)
  assert.equal(player.top.length,2)
+ assert.equal(player.leader,true)
+ assert.equal(player.top[0].id,undefined)
  w.send({type:"ADD",ref:player.history[0].id})
  const friends=(await w.read("PROFILE")).friends
  assert.equal(friends.length,1)
@@ -127,6 +129,16 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  assert.equal(joined.seconds,25)
  assert.equal(joined.rated,false)
  assert.equal(joined.format,'T')
+ assert.equal(friends[0].ref,player.history[0].opponent)
+ await w.read('ROOM',invite.code)
+ k.send({type:'PICK',hero:'SF',frame:true})
+ for(const client of [w,k])await client.read('ROOM',invite.code)
+ w.send({type:'PICK',hero:'WK',frame:true})
+ for(const client of [w,k]){
+   const {state}=await client.read('ROOM',invite.code)
+   assert.equal(state.board[7][4].champion,true)
+   assert.equal(state.board[0][4].champion,undefined)
+ }
 
  // A private cast must not give the opponent an extra frame or a revision gap.
  const mage=await client(3),enemy=await client(4)
@@ -1315,4 +1327,18 @@ test('Stolen Infest permits exit and returns Rubick to the board',()=>{
  instant('EXIT')
  assert.equal(b[1][4].heroKey,'RUB')
  assert.equal(b[1][4].mana,235)
+})
+
+test('surviving target keeps its square and attack includes the return point',()=>{
+ const {board,move,g}=duel('PUDGE','WK')
+ const attacker=board[7][4],rook=board[0][0]
+ board[6][4]=rook;board[0][0]=null
+ move(7,4,6,4)
+ const {animation}=g.snapshot()
+ assert.equal(animation.skill,'ATTACK')
+ assert.deepEqual(animation.from,{r:7,c:4})
+ assert.deepEqual(animation.cells,[{r:6,c:4}])
+ assert.equal(board[7][4],attacker)
+ assert.equal(board[6][4],rook)
+ assert.equal(rook.hp,60)
 })

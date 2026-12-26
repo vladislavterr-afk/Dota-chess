@@ -139,14 +139,24 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
    ws.send(JSON.stringify(obj))
  }
  const error=(ws,text)=>send(ws,{type:'ERROR',text})
+ let champion
+ async function standings(){
+   const top=(await db.query("SELECT id,name,mmr FROM players WHERE id LIKE 'tg%' AND EXISTS(SELECT 1 FROM games WHERE rated AND (w=players.id OR b=players.id)) ORDER BY mmr DESC,id LIMIT 10")).rows
+   const next=top[0]?.id
+   if(next!==champion){
+     champion=next
+     for(const [id,client] of online)send(client,{type:'CHAMPION',leader:id===champion})
+   }
+   return top.map(({name,mmr})=>({name,mmr}))
+ }
  async function profile(ws){
    const {id,verified}=ws.user
    const {rows:[player]}=await db.query('SELECT name,mmr FROM players WHERE id=$1',[id])
    ws.rating=player.mmr
-   const history=(await db.query(`SELECT games.id,mode,rated,winner=$1 AS won,played,p.name FROM games
+   const history=(await db.query(`SELECT games.id,md5($1 || p.id) AS opponent,mode,rated,winner=$1 AS won,played,p.name FROM games
      JOIN players p ON p.id=CASE WHEN w=$1 THEN b ELSE w END
      WHERE w=$1 OR b=$1 ORDER BY played DESC LIMIT 15`,[id])).rows
-   const top=(await db.query("SELECT name,mmr FROM players WHERE id LIKE 'tg%' AND EXISTS(SELECT 1 FROM games WHERE rated AND (w=players.id OR b=players.id)) ORDER BY mmr DESC LIMIT 10")).rows
+   const top=await standings()
    const inventory=(await db.query('SELECT item FROM inventory WHERE owner=$1 ORDER BY item',[id])).rows.map(x=>x.item)
    const choices=(await db.query('SELECT hero,item FROM skin_choices WHERE owner=$1',[id])).rows
    const equipped=Object.fromEntries(choices.map(({hero,item})=>[hero,item]))
@@ -157,7 +167,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
    }
    ws.equipped=equipped
    const friends=(await db.query('SELECT p.name,md5(owner || friend) AS ref FROM contacts JOIN players p ON p.id=friend WHERE owner=$1 ORDER BY p.name',[id])).rows
-   send(ws,{type:'PROFILE',stats:canSee(ws.user),telegramId:verified?id.slice(2):undefined,player,verified,history,top,friends,inventory,equipped})
+   send(ws,{type:'PROFILE',stats:canSee(ws.user),telegramId:verified?id.slice(2):undefined,player,leader:id===champion,verified,history,top,friends,inventory,equipped})
  }
  function detach(r){
    rooms.delete(r.code)
@@ -178,6 +188,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        FROM result WHERE result.rated AND players.id IN(result.w,result.b)`,
        [r.id,r.w,r.b,winner,r.format,r.rated,BALANCE,r.picks.w,r.picks.b,
          JSON.stringify({moves:r.moves,truncated:r.truncated,reason:r.disconnected?'disconnect':r.game.state.reason||'combat',ban:r.ban,spells:r.loadouts})])
+     if(r.rated)await standings()
      detach(r)
      for(const id of [r.w,r.b])if(online.has(id))profile(online.get(id)).catch(()=>{})
    }catch{console.error('Result write failed, retrying');setTimeout(()=>{r.saving=save(r)},5000)}
@@ -198,6 +209,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        const board=view.state.board.map(row=>row.map(p=>{
          if(!p)return p
          if(p.color!==side && p.invis>0)return null
+         if(p.type==='H' && r.frames[p.color] && r[p.color]===champion)p={...p,champion:true}
          if(p.type==='H' && r.skins[p.color])p={...p,skin:r.skins[p.color]}
          if(p.color===side)return p
          if(p.heroKey==='INV'){
@@ -216,7 +228,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        const hidden=board.some((row,i)=>row.some((p,j)=>!p&&view.state.board[i][j]))
        const revision=visibleRevision(r,side)
        const canSteal=picks[side]==='RUB' && r.game.state.turn===side && !!r.game.state.lastCast?.[side==='w'?'b':'w']
-       visible={...view,state:{...view.state,board,revision,hidden,canSteal},animation:hidden?null:view.animation}
+       visible={...view,state:{...view.state,board,revision,hidden,canSteal},animation:hidden || (view.state.turn!==side && ['AIM','COUNTER'].includes(view.animation?.skill))?null:view.animation}
      }
      // Keep cues out of the shared snapshot, including private casts and invisible moves.
      send(ws,{type:'ROOM',code:r.code,side,seconds:r.seconds,paired:!!r.b,format:r.format,rated:r.rated,ban:r.ban,picks,...visible,
@@ -230,7 +242,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
      : seconds<5 || seconds>300)))return error(online.get(w),'Недопустимое время комнаты')
    let code
    do{code=randomBytes(4).toString('hex').toUpperCase()}while(rooms.has(code))
-   const r={moves:[],w,b,seconds,format,code,id:randomUUID(),rated:!!b,ban:null,picks:{},loadouts:{},skins:{},deadline:Date.now()+(b?90000:600000)}
+   const r={moves:[],w,b,seconds,format,code,id:randomUUID(),rated:!!b,ban:null,picks:{},loadouts:{},skins:{},frames:{},deadline:Date.now()+(b?90000:600000)}
    rooms.set(code,r);active.set(w,r)
    if(b)active.set(b,r)
    sync(r)
@@ -386,6 +398,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        r.loadouts[side]=m.hero==='INV'?m.spells:undefined
        r.picks[side]=m.hero
        if(side==='b')r.deadline=Date.now()+90000
+       r.frames[side]=m.frame===true
        r.skins[side]=ws.equipped?.[m.hero]||null
        if(r.picks.w&&r.picks.b)r.game=engine(r.format,r.picks,r.ban,r.loadouts,r.seconds)
      }
