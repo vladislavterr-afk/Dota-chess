@@ -164,19 +164,42 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
    for(const [version,label] of [['70e3c2f','2.1 · Lifestealer и Anti-Mage'],['AM-2','2.2 · Anti-Mage'],['WK-1','2.3 · Wraith King'],['2.4','2.4 · Rubick и Spirit Breaker'],['2.5','2.5 · Wraith King, Spirit Breaker и Rubick']]){
      viewer.send({type:'STATS',mode:'rated',version})
      const result=await viewer.read('STATS')
-     assert.deepEqual(result.versions,['2.5','2.4','WK-1','AM-2','70e3c2f'])
+     assert.deepEqual(result.versions,['all','2.5','2.4','WK-1','AM-2','70e3c2f'])
      assert.equal(result.labels[version],label)
      assert.equal(result.version,version)
      assert.ok(result.description)
      assert.equal(result.list.length,1)
      assert.equal(result.summary[0].white,version==='2.5'?'LS':'WK')
    }
+   // Start a fresh 15-message window before the next batch of reports.
+   await new Promise(resolve=>setTimeout(resolve,1050))
+   // Older games predate both balance tags and hero tracking.
+   await db.query("INSERT INTO games(id,w,b,winner,mode,rated) SELECT gen_random_uuid(),w,b,b,'T',false FROM games CROSS JOIN generate_series(1,11) WHERE id=$1",[report.list[0].id])
+   viewer.send({type:'STATS',version:'all'})
+   const all=await viewer.read('STATS')
+   assert.equal(all.version,'all')
+   assert.equal(all.labels.all,'За всё время')
+   assert.equal(all.summary.reduce((n,x)=>n+x.total,0),16)
+   assert.deepEqual(all.summary.find(x=>!x.white),{white:null,black:null,total:11,wins:0})
+   assert.equal(all.list.length,15)
+   assert.equal(all.more,true)
+   viewer.send({type:'STATS',version:'all',page:1})
+   const next=await viewer.read('STATS')
+   assert.equal(next.list.length,1)
+   assert.equal(next.more,false)
+   assert.ok(!all.list.some(g=>g.id===next.list[0].id))
+   for(const [mode,count] of [['rated',5],['friends',11],['T',11],['A',0]]){
+     viewer.send({type:'STATS',version:'all',mode})
+     const filtered=await viewer.read('STATS')
+     assert.equal(filtered.list.length,count)
+     assert.equal(filtered.summary.reduce((n,x)=>n+x.total,0),count)
+   }
  }
  a.send({type:'STATS',mode:'friends'})
  assert.deepEqual((await a.read('STATS')).summary,[])
  for(const game of [null,player.history[0].id]){
    for(const denied of [b,mage]){
-     denied.send({type:'STATS',game,stats:true,telegramId:'1'})
+     denied.send({type:'STATS',version:'all',game,stats:true,telegramId:'1'})
      assert.match((await denied.read('ERROR')).text,/Нет доступа/)
    }
  }

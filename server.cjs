@@ -266,14 +266,16 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
      const archive=[...available].filter(key=>!patches.has(key))
      versions.push(...archive)
      const labels=Object.fromEntries(versions.map(key=>[key,patches.get(key)?.[0] || 'Архив №'+(archive.indexOf(key)+1)]))
+     versions.unshift('all')
+     labels.all='За всё время'
      const version=versions.includes(m.version)?m.version:BALANCE
-     const where="FROM games WHERE balance=$1 AND ($2::text IS NULL OR mode=$2 OR ($2='rated' AND rated) OR ($2='friends' AND NOT rated))"
+     const where="FROM games WHERE ($1='all' OR balance=$1) AND ($2::text IS NULL OR mode=$2 OR ($2='rated' AND rated) OR ($2='friends' AND NOT rated))"
      const summary=page?undefined:(await db.query(`SELECT white_hero AS white,black_hero AS black,
        count(*)::int AS total,count(*) FILTER (WHERE winner=w)::int AS wins
        ${where} GROUP BY white_hero,black_hero`,[version,mode])).rows
      const list=(await db.query(`SELECT id,played,mode,rated,white_hero AS white,black_hero AS black,winner=w AS won
        ${where} ORDER BY played DESC,id LIMIT 16 OFFSET $3`,[version,mode,page*15])).rows
-     send(ws,{type:'STATS',versions,labels,version,description:patches.get(version)?.[1]||'',summary,page,more:list.length>15,list:list.slice(0,15)})
+     send(ws,{type:'STATS',versions,labels,version,description:version==='all'?'Все завершённые онлайн-матчи за все версии игры.':patches.get(version)?.[1]||'',summary,page,more:list.length>15,list:list.slice(0,15)})
    }catch{send(ws,{type:'STATS',failed:true})}
    finally{ws.reporting=false}
  }

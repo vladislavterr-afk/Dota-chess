@@ -581,7 +581,7 @@ details:not(#networks)[open] summary:after{content:'−'}
     <details><summary id="account">Профиль на сервере</summary><div id="myTelegramId" style="user-select:text;padding:6px 0"></div><div id="recent" style="white-space:pre-line"></div></details>
     <details id="matchStats" class="hidden">
       <summary>Статистика матчей · закрытый раздел</summary>
-      <label for="statsVersion">Версия баланса</label>
+      <label for="statsVersion">Период или версия баланса</label>
       <select id="statsVersion"><option value="">Текущая версия</option></select>
       <div id="statsPatchNote"></div>
       <div class="row">
@@ -1116,7 +1116,7 @@ function statsTable(box,head,rows){
  box.append(table)
 }
 function statsJournal(j){
- if(!j)return 'Партия не найдена'
+ if(!j)return 'Запись ходов недоступна.'
  const labels={ORB:'Сфера',INVOKE:'Invoke',TIMEOUT:'Время хода вышло',EXIT:'Выход',AIM:'Заряд',SHOOT:'Выстрел',RAZE:'Shadowraze',BLAST:'Wraithfire Blast',REQUIEM:'Requiem'}
  for(const skill of [...Object.values(HERO_SKILLS).flat(),...Object.values(INVOKER_RECIPES)])if(skill.name)labels[skill.id]=skill.name
  const lines=[]
@@ -1149,9 +1149,10 @@ function showStats(m){
  if(m.summary){
    box.replaceChildren()
    const totals=new Map(),pairs=new Map()
-   let games=0,whites=0
+   let games=0,whites=0,missing=0
    for(const {white,black,total,wins} of m.summary){
      games+=total;whites+=wins
+     if(!white||!black){missing+=total;continue}
      for(const [key,n] of [[white,wins],[black,total-wins]]){
        const x=totals.get(key)||{n:0,w:0}
        x.n+=total;x.w+=n;totals.set(key,x)
@@ -1160,9 +1161,19 @@ function showStats(m){
      const x=pairs.get(key)||{a,b,n:0,w:0}
      x.n+=total;x.w+=a===white?wins:total-wins;pairs.set(key,x)
    }
-   if(!games){box.textContent='Завершённых партий пока нет.'}
+   if(!games){box.textContent='Матчей — 0'}
    else{
-     box.textContent='Матчей — '+games+' · Победы белых '+percent(whites,games)
+     box.textContent='Матчей — '+games
+     const sides=document.createElement('p')
+     sides.textContent='Победы белых — '+whites+' ('+percent(whites,games)+') · чёрных — '+(games-whites)+' ('+percent(games-whites,games)+')'
+     box.append(sides)
+     if(missing){
+       const note=document.createElement('p')
+       note.textContent='Без данных о героях — '+missing+'. Эти матчи учтены только в общих итогах.'
+       box.append(note)
+     }
+   }
+   if(totals.size){
      statsTable(box,['Герой','Игр','Побед','Винрейт'],[...totals].sort((a,b)=>b[1].w/b[1].n-a[1].w/a[1].n).map(([key,x])=>[hero(key),x.n,x.w,percent(x.w,x.n)]))
      const title=document.createElement('h3');title.textContent='Личные встречи';box.append(title)
      statsTable(box,['Пара героев','Счёт','Игр'],[...pairs.values()].map(x=>[hero(x.a)+' / '+hero(x.b),x.w+' : '+(x.n-x.w),x.n]))
@@ -1177,7 +1188,7 @@ function showStats(m){
  }
  for(const g of m.list){
    const log=document.createElement('pre');log.hidden=true
-   button(list,new Date(g.played).toLocaleString('ru-RU')+' · '+formats[g.mode].name+(g.rated?' · MMR':'')+'\n○ '+hero(g.white)+' — ● '+hero(g.black)+' · '+(g.won?'1 : 0':'0 : 1'),()=>{
+   button(list,new Date(g.played).toLocaleString('ru-RU')+' · '+(formats[g.mode]?.name||g.mode)+(g.rated?' · MMR':'')+'\n'+(g.white&&g.black?'○ '+hero(g.white)+' — ● '+hero(g.black):'Белые — Чёрные')+' · '+(g.won?'1 : 0':'0 : 1'),()=>{
      if(statsPending)return
      log.hidden=!log.hidden
      if(!log.hidden&&!log.textContent)fetchStats(0,g.id,log)
