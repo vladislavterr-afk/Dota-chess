@@ -17,7 +17,7 @@ const rules=[
  section('function getHero','function activeControlSide'),
  section('function isWallAt','function renderAll'),
  section('function getForgeSpawnCell','function setIceWallDirection'),
- section('function getValidMoves','// Режимы используют'),
+ section('function pushCell','// Режимы используют'),
  section('function allowed','function draft'),
  section('const budget=','function quitGame'),
  section('function durationOK','function validBreak'),
@@ -25,7 +25,7 @@ const rules=[
 ].join('\n')
 fs.writeFileSync('engine.cjs',`"use strict";
 ${section('const FILES =','let mode =')}
-module.exports=function game(format,picks,ban,loadouts={},roomSeconds=null){
+module.exports=function game(format,picks,ban,loadouts={},roomSeconds=null,orders={}){
  let state, tickStart, pauseUntil=0, selected, castSkill, actionLock, animation
  const mode='server'
  const noop=()=>{}, syncState=noop, renderAll=noop, showGameScreen=noop,
@@ -41,7 +41,7 @@ module.exports=function game(format,picks,ban,loadouts={},roomSeconds=null){
      if(Date.now()<pauseUntil)return false
      resumeMatch()
    }else if(left(state.turn)<=0){
-     if(format==='R')finish(state.turn,'clock')
+     if(matchClock(format))finish(state.turn,'clock')
      else {state.log='Время вышло. Пропуск хода.';endTurn()}
      state.revision++
    }else return false
@@ -73,6 +73,8 @@ module.exports=function game(format,picks,ban,loadouts={},roomSeconds=null){
    }
  }
 }
+module.exports.validOrder=validOrder
+module.exports.shopMs=SHOP_MS
 module.exports.validSpells=validSpells
 module.exports.turboHeroes=TURBO_HEROES
 `)

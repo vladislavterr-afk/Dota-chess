@@ -284,6 +284,48 @@ test('ranked queue, draft, atomic MMR and history',{timeout:20000},async t=>{
  assert.equal(copied.board[0][4].stolen,'CHARGE')
  assert.equal(copied.board[0][4].mana,300)
  assert.equal(copied.turn,'w')
+
+ // An online shop is private, validates all prices and starts both clocks only once.
+ const white=await client(31),black=await client(32)
+ white.send({type:'CREATE',format:'O',seconds:1200})
+ const odCode=(await white.read('ROOM')).code
+ black.send({type:'JOIN',code:odCode})
+ const pair=async()=>Promise.all([white.read('ROOM',odCode),black.read('ROOM',odCode)])
+ await pair()
+ black.send({type:'PICK',hero:'WK'})
+ await pair()
+ white.send({type:'PICK',hero:'INV',spells:['SS','METEOR','TORNADO','GW']})
+ const draft=await pair()
+ assert.equal(draft[1].shop.spells,undefined)
+ assert.equal(draft[0].state,undefined)
+ assert.ok(draft[0].shop.remaining>40000)
+ white.send({type:'BUY',items:['SCEPTER','WAND'],ready:true})
+ assert.match((await white.read('ERROR')).text,/закуп/)
+ white.send({type:'BUY',items:['SHARD','WAND'],extra:'CS',ready:true})
+ assert.equal((await white.read('ROOM')).shop.ready,true)
+ black.send({type:'BUY',items:['MAIL']})
+ black.send({type:'BUY',items:['MAIL'],ready:true})
+ const [startW,startB]=await pair()
+ assert.equal(startW.rated,false)
+ assert.equal(startW.state.board[7][4].spells.length,5)
+ assert.equal(startB.state.board[7][4].spells,undefined)
+ assert.deepEqual(startB.state.board[7][4].items,['SHARD','WAND'])
+ assert.ok(startW.state.time.w>1199000)
+ white.send({type:'ACTION',revision:0,payload:{type:'ITEM',item:'WAND'}})
+ const [used]=await pair()
+ assert.equal(used.state.board[7][4].charges.WAND,1)
+ assert.equal(used.state.turn,'w')
+ black.send({type:'RESIGN'})
+ await pair()
+ await white.read('PROFILE')
+ a.send({type:'STATS',version:'all',mode:'O'})
+ const stats=await a.read('STATS')
+ assert.equal(stats.list.length,1)
+ assert.equal(stats.builds.length,2)
+ const build=stats.builds.find(x=>x.hero==='INV')
+ assert.deepEqual(build.items,['SHARD','WAND'])
+ assert.equal(build.wins,1)
+ assert.equal(build.WAND,1)
 })
 
 function duel(w='LS',b='PUDGE'){
@@ -1364,4 +1406,168 @@ test('surviving target keeps its square and attack includes the return point',()
  assert.equal(board[7][4],attacker)
  assert.equal(board[6][4],rook)
  assert.equal(rook.hp,60)
+})
+
+function overdrive(w,items,b='WK',other=[]){
+ const g=engine('O',{w,b},null,{},null,{w:{items},b:{items:other}})
+ const board=g.state.board,white=board[7][4],black=board[0][4]
+ const play=(payload,legal=true)=>{
+   const revision=g.state.revision
+   g.play(g.state.turn,{type:'ACTION',revision,payload})
+   assert.equal(g.state.revision,revision+Number(legal),JSON.stringify(payload))
+ }
+ const item=(item,r,c,legal)=>play({type:'ITEM',item,r,c},legal)
+ const cast=(skill,r,c,legal)=>play({type:'CAST',skill,r,c},legal)
+ const move=(r1,c1,r2,c2,legal)=>play({type:'MOVE',r1,c1,r2,c2},legal)
+ return {g,board,white,black,play,item,cast,move}
+}
+test('Overdrive budget, slots, unique items and Invoker bonus spell',()=>{
+ for(const items of [['SCEPTER','WAND'],['WAND','WAND'],['FAKE'],['TANGO','WAND','GHOST','FORCE'],['SHARD','SCEPTER']])
+   assert.equal(engine.validOrder({items},'AM'),false)
+ assert.ok(engine.validOrder({items:['SHARD','FORCE']},'AM'))
+ const pool=['SS','GW','METEOR','TORNADO']
+ for(const extra of ['SS','STEAL',null])assert.equal(engine.validOrder({items:['SHARD'],extra},'INV',pool),false)
+ assert.ok(engine.validOrder({items:['SCEPTER'],extra:'CS'},'INV',pool))
+})
+test('Overdrive uses a persistent clock, item charges and one activation per turn',()=>{
+ const {board,white,move,item,g}=overdrive('AM',['TANGO','WAND'])
+ assert.equal(white.mana,295)
+ assert.equal(g.state.time.w,1200000)
+ g.state.time.w=500000
+ item('TANGO',6,4,false)
+ white.hp-=90
+ item('MAIL',0,0,false)
+ item('TANGO',6,4)
+ assert.equal(board[6][4].hp,20)
+ assert.equal(white.hp,white.maxHp-10)
+ assert.equal(white.mana,245)
+ assert.equal(white.charges.TANGO,2)
+ item('WAND',0,0,false)
+ move(6,0,5,0);move(1,0,2,0)
+ assert.equal(white.cds.TANGO,3)
+ assert.equal(white.mana,275)
+ assert.ok(g.state.time.w<=500000)
+ item('TANGO',6,4,false)
+ item('WAND')
+ assert.equal(white.hp,white.maxHp)
+ assert.equal(white.mana,295)
+ g.state.time.w=0
+ g.tick()
+ assert.equal(g.state.winner,'b')
+})
+test('Force Staff accepts clear orthogonal pushes and never ends the turn',()=>{
+ const {board,g,white,item}=overdrive('AM',['FORCE'])
+ const pawn=board[1][4]
+ board[1][4]=null;board[6][3]=pawn
+ item('FORCE',6,3,false)
+ board[6][3]=null;board[5][4]=pawn
+ item('FORCE',5,4,false)
+ board[6][4]=null
+ white.stunned=1
+ item('FORCE',5,4,false)
+ white.stunned=0
+ item('FORCE',5,4)
+ assert.equal(board[4][4],pawn)
+ assert.equal(g.state.turn,'w')
+ assert.equal(white.cds.FORCE,5)
+ assert.equal(white.mana,195)
+})
+test('Orchid permits items and moves but blocks spells for one turn',()=>{
+ const {board,black,move,item,cast}=overdrive('AM',['ORCHID'],'WK',['WAND'])
+ board[0][4]=null;board[5][4]=black;board[6][4]=null
+ item('ORCHID',5,4);move(6,0,5,0)
+ cast('BLAST',7,4,false)
+ item('WAND');move(1,0,2,0)
+ assert.ok(!black.silenced)
+})
+test('Ghost Scepter blocks attacks and amplifies magic until next turn',()=>{
+ const {board,white,black,item,move,cast}=overdrive('AM',['GHOST'])
+ board[0][4]=null;board[6][4]=black
+ item('GHOST');move(6,0,5,0)
+ move(6,4,7,4,false)
+ cast('BLAST',7,4)
+ assert.equal(white.hp,white.maxHp-188)
+ assert.ok(!white.ghost)
+})
+test('Blade Mail reflects damage once and cannot resurrect a dead attacker',()=>{
+ const {board,white,black,item,move}=overdrive('AM',['MAIL'])
+ board[0][4]=null;board[6][4]=black
+ white.hp=100;black.hp=50
+ item('MAIL');move(6,0,5,0)
+ move(6,4,7,4)
+ assert.equal(board[6][4],null)
+ assert.equal(board[7][4],null)
+ assert.ok(!board.flat().includes(black))
+})
+test('Overdrive Scepter includes Shard and upgrades Wraith King lives',()=>{
+ const {board,white,black,cast}=overdrive('SF',['SCEPTER'],'WK',['SCEPTER'])
+ board[0][4]=null;board[6][4]=black
+ black.turnCount=3;black.hp=300
+ cast('RAZE',6,4)
+ assert.equal(black.hp,400)
+ cast('BLAST',7,4)
+ assert.equal(white.hp,white.maxHp-225)
+})
+test('Overdrive Invoker pays the discounted cost even at the exact mana threshold',()=>{
+ const {white,cast}=overdrive('INV',['SCEPTER'])
+ white.mana=88
+ cast('SS',4,4)
+ assert.equal(white.mana,0)
+})
+test('Overdrive Rubick stores two spells and stuns diagonal neighbours',()=>{
+ const {board,white,black,cast,g,play}=overdrive('RUB',['SCEPTER'])
+ board[0][4]=null;board[6][4]=black
+ white.stolen='HOOK'
+ g.state.lastCast={b:'BLAST'}
+ play({type:'INSTANT',skill:'STEAL'})
+ assert.equal(white.previousSpell,'HOOK')
+ assert.equal(white.stolen,'BLAST')
+ board[6][3]=null
+ g.state.turn='w'
+ play({type:'CAST',skill:'TELE',r:6,c:4,dropR:6,dropC:3})
+ assert.equal(black.stunned,1)
+})
+test('Overdrive Anti-Mage heals on finish and Blink has a shorter cooldown',()=>{
+ const {board,cast,white,move}=overdrive('AM',['SCEPTER'])
+ white.hp=500
+ board[6][4]=board[1][4];board[1][4]=null
+ cast('MANA_BREAK',6,4)
+ assert.equal(white.hp,535)
+ move(1,0,2,0)
+ cast('BLINK',4,4)
+ assert.equal(white.cds.BLINK,2)
+})
+test('Overdrive Pudge hooks at four cells and only heals for damage dealt',()=>{
+ const {board,cast,white,black,move}=overdrive('PUDGE',['SCEPTER'])
+ white.hp=500
+ board[6][4]=null;board[3][4]=black;board[0][4]=null
+ cast('HOOK',3,4)
+ assert.equal(board[6][4],black)
+ move(1,0,2,0)
+ black.hp=100
+ cast('DISMEMBER',6,4)
+ assert.equal(white.hp,550)
+})
+test('Overdrive Lifestealer damages adjacent enemies on exit',()=>{
+ const {board,cast,black,play}=overdrive('LS',['SCEPTER'])
+ board[5][4]=black;board[0][4]=null
+ play({type:'INSTANT',skill:'RAGE'})
+ cast('INFEST',6,4)
+ play({type:'INSTANT',skill:'EXIT'})
+ assert.equal(black.hp,black.maxHp-100)
+})
+test('Overdrive Spirit Breaker deals extra collision damage',()=>{
+ const {board,cast,black}=overdrive('SB',['SCEPTER'])
+ board[6][4]=black;board[0][4]=null
+ board[5][4]=board[1][4];board[1][4]=null
+ cast('CHARGE',6,4)
+ assert.equal(black.hp,black.maxHp-250)
+})
+test('Overdrive Hoodwink pierces the first enemy for half damage',()=>{
+ const {board,cast,black,play}=overdrive('HW',['SCEPTER'])
+ board[6][4]=board[1][4];board[1][4]=null
+ board[5][4]=black;board[0][4]=null
+ play({type:'INSTANT',skill:'AIM'})
+ cast('SHOOT',6,4)
+ assert.equal(black.hp,black.maxHp-127)
 })

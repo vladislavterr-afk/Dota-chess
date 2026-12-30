@@ -59,9 +59,14 @@ const patches=new Map([
 ])
 const BALANCE=patches.keys().next().value
 function record(r,side,action){
+ if(action.type==='ITEM')r.uses[side][action.item]=(r.uses[side][action.item]||0)+1
  if(r.moves.length>=2048){r.truncated=true;return}
  let row
  switch(action.type){
+   case 'ITEM':
+     row=[action.item]
+     if(Number.isInteger(action.r)&&Number.isInteger(action.c))row.push(action.r,action.c)
+     break
    case 'MOVE': row=['MOVE',action.r1,action.c1,action.r2,action.c2];break
    case 'CAST': row=[action.skill,action.r,action.c];break
    case 'INSTANT': row=[action.skill];break
@@ -187,7 +192,10 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        UPDATE players SET mmr=mmr+CASE WHEN players.id=result.winner THEN 25 ELSE -25 END
        FROM result WHERE result.rated AND players.id IN(result.w,result.b)`,
        [r.id,r.w,r.b,winner,r.format,r.rated,BALANCE,r.picks.w,r.picks.b,
-         JSON.stringify({moves:r.moves,truncated:r.truncated,reason:r.disconnected?'disconnect':r.game.state.reason||'combat',ban:r.ban,spells:r.loadouts})])
+         JSON.stringify({moves:r.moves,truncated:r.truncated,reason:r.disconnected?'disconnect':r.game.state.reason||'combat',ban:r.ban,spells:r.loadouts,...(r.orders&&{
+           items:{w:r.orders.w.items,b:r.orders.b.items},uses:r.uses,
+           seconds:Math.round((Date.now()-r.started)/1000)
+         })})])
      if(r.rated)await standings()
      detach(r)
      for(const id of [r.w,r.b])if(online.has(id))profile(online.get(id)).catch(()=>{})
@@ -231,13 +239,24 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        visible={...view,state:{...view.state,board,revision,hidden,canSteal},animation:hidden || (view.state.turn!==side && ['AIM','COUNTER'].includes(view.animation?.skill))?null:view.animation}
      }
      // Keep cues out of the shared snapshot, including private casts and invisible moves.
-     send(ws,{type:'ROOM',code:r.code,side,seconds:r.seconds,paired:!!r.b,format:r.format,rated:r.rated,ban:r.ban,picks,...visible,
+     const shop=r.orders&&!r.game?{remaining:Math.max(0,r.deadline-Date.now()),order:r.orders[side],
+       ready:r.ready[side],spells:r.loadouts[side]}:undefined
+     send(ws,{type:'ROOM',shop,code:r.code,side,seconds:r.seconds,paired:!!r.b,format:r.format,rated:r.rated,ban:r.ban,picks,...visible,
        voice:voicePaths.size ? cues?.[side] : undefined})
    }
    if(r.game?.state.winner&&!r.saving)r.saving=save(r)
  }
+ function startOverdrive(r){
+   for(const side of ['w','b']){
+     const extra=r.orders[side].extra
+     if(extra)r.loadouts[side]=[...r.loadouts[side],extra]
+   }
+   r.started=Date.now()
+   r.uses={w:{},b:{}}
+   r.game=engine(r.format,r.picks,r.ban,r.loadouts,r.seconds,r.orders)
+ }
  function create(w,format,b=null,seconds=null){
-   if(seconds!==null && (!Number.isInteger(seconds) || (format==='R'
+   if(seconds!==null && (!Number.isInteger(seconds) || (format==='R'||format==='O'
      ? seconds<60 || seconds>3600 || seconds%60!==0
      : seconds<5 || seconds>300)))return error(online.get(w),'Недопустимое время комнаты')
    let code
@@ -258,7 +277,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        const {rows}=await db.query('SELECT journal FROM games WHERE id=$1 AND balance IS NOT NULL',[m.game])
        return send(ws,{type:'STATS',game:m.game,journal:rows[0]?.journal})
      }
-     const mode=['R','A','T','rated','friends'].includes(m.mode)?m.mode:null
+     const mode=['R','A','T','O','rated','friends'].includes(m.mode)?m.mode:null
      const page=Number.isSafeInteger(m.page)&&m.page>=0&&m.page<1000000?m.page:0
      const available=new Set((await db.query('SELECT DISTINCT balance FROM games WHERE balance IS NOT NULL ORDER BY balance')).rows.map(x=>x.balance))
      available.add(BALANCE)
@@ -275,7 +294,26 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        ${where} GROUP BY white_hero,black_hero`,[version,mode])).rows
      const list=(await db.query(`SELECT id,played,mode,rated,white_hero AS white,black_hero AS black,winner=w AS won
        ${where} ORDER BY played DESC,id LIMIT 16 OFFSET $3`,[version,mode,page*15])).rows
-     send(ws,{type:'STATS',versions,labels,version,description:version==='all'?'Все завершённые онлайн-матчи за все версии игры.':patches.get(version)?.[1]||'',summary,page,more:list.length>15,list:list.slice(0,15)})
+     // Aggregate anonymous builds on the server, without returning complete journals.
+     const builds=!page&&mode==='O'?(await db.query(`WITH parties AS (
+       SELECT journal, winner=w AS won, white_hero, black_hero ${where}
+     ), sides AS (
+       SELECT CASE WHEN side='w' THEN white_hero ELSE black_hero END AS hero,
+         (side='w')=won AS victory, journal->'items'->side AS items,
+         journal->'uses'->side AS uses, (journal->>'seconds')::int AS seconds
+       FROM parties CROSS JOIN (VALUES ('w'),('b')) AS colors(side)
+       WHERE journal->'items' IS NOT NULL
+     )
+     SELECT hero,items,count(*)::int AS games,count(*) FILTER(WHERE victory)::int AS wins,
+       sum(seconds)::int AS duration,
+       sum(coalesce((uses->>'TANGO')::int,0))::int AS "TANGO",
+       sum(coalesce((uses->>'WAND')::int,0))::int AS "WAND",
+       sum(coalesce((uses->>'FORCE')::int,0))::int AS "FORCE",
+       sum(coalesce((uses->>'MAIL')::int,0))::int AS "MAIL",
+       sum(coalesce((uses->>'GHOST')::int,0))::int AS "GHOST",
+       sum(coalesce((uses->>'ORCHID')::int,0))::int AS "ORCHID"
+     FROM sides GROUP BY hero,items`,[version,mode])).rows:undefined
+     send(ws,{type:'STATS',builds,versions,labels,version,description:version==='all'?'Все завершённые онлайн-матчи за все версии игры.':patches.get(version)?.[1]||'',summary,page,more:list.length>15,list:list.slice(0,15)})
    }catch{send(ws,{type:'STATS',failed:true})}
    finally{ws.reporting=false}
  }
@@ -369,7 +407,7 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
    if(!r){
      if(m.type==='LEAVE'){queue.delete(id);return send(ws,{type:'CANCEL'})}
      if(queue.has(id))return
-     if(m.type==='CREATE'&&['T','A','R'].includes(m.format))return create(id,m.format,null,m.seconds)
+     if(m.type==='CREATE'&&['T','A','R','O'].includes(m.format))return create(id,m.format,null,m.seconds)
      if(m.type==='JOIN'){
        const room=rooms.get(m.code)
        if(!room||room.b||room.w===id)return error(ws,'Комната занята или код неверный')
@@ -390,6 +428,17 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
    if(!r.game){
      if(m.type==='LEAVE')return cancel(r)
      if(!r.b)return error(ws,'Дождись соперника.')
+     if(r.orders){
+       if(Date.now()>=r.deadline){startOverdrive(r);return sync(r)}
+       if(m.type==='BUY'&&!r.ready[side]){
+         if(!engine.validOrder(m,r.picks[side],r.loadouts[side]))return error(ws,'Недопустимый закуп.')
+         r.orders[side]={items:m.items,extra:m.extra}
+         if(m.ready!==true)return
+         r.ready[side]=true
+         if(r.ready.w&&r.ready.b){startOverdrive(r);return sync(r)}
+       }
+       return sync(r,side)
+     }
      const valid=k=>['SF','WK','INV','LS','PUDGE','AM','HW','SB','RUB'].includes(k)
      if(r.format==='R'&&r.ban===null){
        if(side==='b'&&m.type==='BAN'&&(m.key===''||valid(m.key)))r.ban=m.key
@@ -402,7 +451,13 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
        if(side==='b')r.deadline=Date.now()+90000
        r.frames[side]=m.frame===true
        r.skins[side]=ws.equipped?.[m.hero]||null
-       if(r.picks.w&&r.picks.b)r.game=engine(r.format,r.picks,r.ban,r.loadouts,r.seconds)
+       if(r.picks.w&&r.picks.b){
+         if(r.format==='O'){
+           r.orders={w:{items:[]},b:{items:[]}}
+           r.ready={w:false,b:false}
+           r.deadline=Date.now()+engine.shopMs
+         }else r.game=engine(r.format,r.picks,r.ban,r.loadouts,r.seconds)
+       }
      }
    }else{
      if(m.type==='FACE'){
@@ -473,7 +528,13 @@ async function start(db,origin,token,statsIds=process.env.STATS_TELEGRAM_IDS||''
  },20000)
  const clock=setInterval(()=>{
    for(const r of rooms.values()){
-     if(!r.game){if(Date.now()>r.deadline)cancel(r);continue}
+     if(!r.game){
+       if(Date.now()>=r.deadline){
+         if(r.orders){startOverdrive(r);sync(r)}
+         else cancel(r)
+       }
+       continue
+     }
      if(r.game.state.winner)continue
      const missing=[r.w,r.b].find(id=>!online.has(id))
      if(!missing)r.absent=null

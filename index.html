@@ -539,6 +539,44 @@ details:not(#networks)[open] summary:after{content:'−'}
 @keyframes spiral{from{transform:rotate(-240deg) scale(1.6)}to{transform:scale(.25);opacity:0}}
 @keyframes bolt{from{transform:translate(var(--sx),var(--sy)) scale(.6)}45%{transform:none}to{opacity:0;transform:scale(1.8)}}
 @media(prefers-reduced-motion:reduce){.lunge>*,.vortex,.vortex:before,.rune{animation:none!important}.rune{display:none}}
+#fmtO{background:linear-gradient(112deg,#30204d 0%,#221934 64%,#432548 64.5%,#2c1e39 70%,#1d172b 70.5%,#31203c 83%,#392130 84%);border-color:#795492;box-shadow:inset 3px 0 #ffc967}
+#fmtO[aria-pressed=true]{border-color:#ffd483;box-shadow:inset 3px 0 #ffd483,0 0 14px #b65bff47}
+#fmtO strong,#itemsBtn strong{font-family:Arial,sans-serif;transform:none;letter-spacing:1.6px}
+#fmtO strong{font-size:20px;font-style:italic;background-color:#ffcf77}
+#fmtO svg{--metal:#ffd787!important;filter:drop-shadow(0 0 5px #ffa72e66)}
+#itemsBtn{--tone:#ffce81;--edge:#906843}
+#itemsBtn strong{font-size:14px;letter-spacing:.5px}
+#tryHero{grid-column:1/-1;flex-direction:row;text-align:left;padding:9px}
+#tryHero span{display:flex;align-items:center;justify-content:space-between;flex:1}
+#tryHero small{margin:0}
+#shop{margin:auto;color:#f6f1ff;background:#12121e;padding:0;width:min(95vw,480px);max-width:95vw;max-height:92dvh;border:1px solid #795492;border-radius:16px;overflow:auto;text-align:left}
+#gearBar details.odNote{padding:0;background:none;border:0;box-shadow:none}
+#gearBar details.odNote summary{font-size:12px;padding:1px 0;margin:0;color:#e4caff;background:none;cursor:pointer}
+#gearBar details.odNote summary:after{font-size:15px;line-height:18px}
+.odNote p{padding:5px 0;color:#e6edf3}
+#shop::backdrop{background:#050611d9}
+#shop header,#shop footer{position:sticky;z-index:1;padding:13px;background:#231b35;display:flex;align-items:center;justify-content:space-between;gap:8px}
+#shop header{top:0;background:linear-gradient(110deg,#35244e,#21182e)}
+#shop footer{bottom:0}
+#shop h2{color:#ffda8b;font-size:18px;margin:0}
+#shop p,#shop details{margin:10px 13px;font-size:13px;line-height:1.45;color:#d4cbeb}
+#shop select{display:block;width:100%;margin-top:5px;padding:8px;background:#272338;color:white}
+#shopList{display:grid;gap:7px;padding:4px 10px 10px}
+.odCard,.odSlot{border:1px solid #3b3653;background:#1f1e2d;color:white;border-radius:10px;font:inherit;text-align:left;padding:10px;display:flex;align-items:center;gap:10px;cursor:pointer}
+.odCard[aria-pressed=true],.odSlot.active{border-color:#f6ca75;background:#3a2b3c}
+.odCard:disabled{opacity:.54}
+.odCard span{flex:1;font-size:14px}
+.odCard strong{float:right;color:#ffd483}
+.odCard small,.odSlot small{display:block;font-size:12px;line-height:1.38;color:#cbc8db;margin-top:3px}
+.odCard i,.odSlot i{font:26px Georgia,serif;text-align:center;width:34px;flex-shrink:0;line-height:34px;color:var(--ink);border:1px solid;border-radius:8px;background:linear-gradient(145deg,color-mix(in srgb,var(--ink) 24%,#10131c),#10131c)}
+#shop .buy{background:#ffd381;color:#241626;border:0;border-radius:9px;padding:11px 15px;font-weight:800;cursor:pointer}
+.odSlots{display:flex;gap:4px;margin:4px 0}
+.odSlot{flex:1;padding:5px;gap:4px;font-size:11px;min-width:0;overflow-wrap:anywhere}
+.odSlot i{width:24px;font-size:18px;line-height:25px}
+.odSlot small{font-size:10px}
+.odSlot:disabled{cursor:default}
+.odSlot.ready{border-color:#bb87f1}
+.odNote{font-size:12px;color:#dec9fa;line-height:1.4;margin:4px 0}
 </style>
 </head>
 <body>
@@ -557,6 +595,10 @@ details:not(#networks)[open] summary:after{content:'−'}
       <button class="format" id="heroBookBtn" type="button" onclick="openHeroBook()" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21"/></svg>
         <span><strong>ГЕРОИ</strong><small>Способности</small></span>
+      </button>
+      <button class="format" id="itemsBtn" type="button" onclick="showShop()" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18v13H3zM7 8V6a5 5 0 0 1 10 0v2M3 13h18M11 12h2v3h-2z"/></svg>
+        <span><strong>ПРЕДМЕТЫ</strong><small>Overdrive</small></span>
       </button>
     </div>
     <div id="description" class="note" aria-live="polite"></div>
@@ -587,7 +629,7 @@ details:not(#networks)[open] summary:after{content:'−'}
       <div class="row">
         <select aria-label="Фильтр партий" id="statsMode">
           <option value="">Все онлайн</option><option value="rated">С рейтингом</option><option value="friends">По коду</option>
-          <option value="A">All Pick</option><option value="R">Ranked</option><option value="T">Turbo</option>
+          <option value="A">All Pick</option><option value="R">Ranked</option><option value="T">Turbo</option><option value="O">Overdrive</option>
         </select>
         <button class="btn" id="reloadStats" aria-label="Обновить">↻</button>
       </div>
@@ -719,6 +761,7 @@ details:not(#networks)[open] summary:after{content:'−'}
     </div>
     <div class="board-wrap" id="board"></div>
     <div class="hud-bar" id="hud-bottom"></div>
+    <div id="gearBar" hidden></div>
     <div class="card skills-panel" id="controls-panel" style="padding:8px;"></div>
     <section id="lab" class="hidden">
       <div id="labMeter" aria-live="polite"></div>
@@ -750,6 +793,7 @@ details:not(#networks)[open] summary:after{content:'−'}
   </div>
 </div>
 
+<dialog id="shop" aria-label="Предметы Overdrive"></dialog>
 <dialog id="roomSettings" aria-labelledby="roomHeading" style="background:#151b25;color:#fff;border:1px solid #485366;border-radius:16px;width:min(90vw,360px)">
   <form onsubmit="event.preventDefault();createRoom()" style="display:grid;gap:12px">
     <strong id="roomHeading"></strong>
@@ -1039,6 +1083,47 @@ function cellName(r, c) {
 }
 
 // Состояние партии
+const ITEMS={
+ SHARD:{name:"Aghanim’s Shard",price:1800,icon:'◈',color:'#69dfff',info:'Улучшает одну способность до конца матча.'},
+ SCEPTER:{name:"Aghanim’s Scepter",price:3000,icon:'♛',color:'#ac98ff',info:'Включает Shard и второе улучшение до конца матча.'},
+ FORCE:{name:'Force Staff',price:1200,icon:'⇉',color:'#7ebaff',mp:100,cd:5,target:true,info:'Толкни врага на клетку от себя. Цель в 1–3 клетках по прямой. Путь и клетка за целью должны быть свободны.'},
+ TANGO:{name:'Tango',price:400,icon:'❧',color:'#99e675',mp:50,cd:4,charges:3,target:true,info:'Забери до 80 HP у соседней союзной фигуры, оставив ей хотя бы 1 HP. Духи не подходят.'},
+ WAND:{name:'Magic Wand',price:500,icon:'✧',color:'#ffd88b',mp:0,cd:5,charges:2,info:'Восстанови 75 HP и 50 MP.'},
+ GHOST:{name:'Ghost Scepter',price:1000,icon:'♧',color:'#81efce',mp:90,cd:6,info:'До следующего хода обычные атаки по тебе невозможны. Урон от заклинаний выше на 25%.'},
+ MAIL:{name:'Blade Mail',price:1300,icon:'✷',color:'#ff9f74',mp:100,cd:6,info:'До следующего хода возвращай атакующим 60% полученного урона, всего до 250 HP.'},
+ ORCHID:{name:'Orchid',price:1600,icon:'✿',color:'#ff87ab',mp:125,cd:7,target:true,info:'Запрети вражескому герою применять навыки на один ход в радиусе 3 клеток. Предметы и атаки доступны.'}
+};
+const UPGRADES={
+ SF:['Shadowraze наносит 320 урона.','Requiem отталкивает выживших на 1 клетку.'],
+ WK:['Wraithfire Blast наносит 225 урона.','Воскрешения возвращают 400 / 250 / 150 HP.'],
+ AM:['Перезарядка Blink — 2 хода.','Добивание через Mana Break лечит на 35 HP.'],
+ INV:['Выбери пятое заклинание при закупе.','Заклинания стоят на 20% меньше маны.'],
+ PUDGE:['Meat Hook достаёт на 4 клетки.','Dismember лечит на 50% нанесённого урона.'],
+ LS:['Rage даёт ещё 50 атаки.','При выходе из Infest соседние враги получают 100 урона.'],
+ HW:['Sharpshooter наносит на 75 урона больше.','Стрела пробивает цель и наносит следующему врагу на линии 50% урона.'],
+ SB:['Greater Bash наносит 130 урона.','Charge наносит цели ещё 100 урона, если за ней фигура.'],
+ RUB:['Telekinesis оглушает и по диагонали.','Хранит две разные копии. Новая заменяет самую старую.']
+};
+const SHOP_MS=45000;
+const matchClock=f=>f==='R'||f==='O';
+const goldLeft=ids=>3000-ids.reduce((sum,id)=>sum+ITEMS[id].price,0);
+const upgraded=ids=>ids.includes('SHARD')||ids.includes('SCEPTER');
+function validCart(ids){
+ return Array.isArray(ids)&&ids.length<=3&&new Set(ids).size===ids.length&&
+   ids.every(id=>typeof id==='string'&&Object.hasOwn(ITEMS,id))&&goldLeft(ids)>=0;
+}
+function validOrder(order,key,spells){
+ if(!validCart(order?.items))return false;
+ if(key==='INV'&&upgraded(order.items))
+   return validSpells(spells)&&Object.values(INVOKER_RECIPES).some(s=>s.id===order.extra&&!spells.includes(s.id));
+ return order.extra==null;
+}
+const agh=(h,key)=>h?.heroKey===key&&h.items?.includes('SCEPTER');
+const shard=(h,key)=>h?.heroKey===key&&h.items&&upgraded(h.items);
+const mpCost=(h,n)=>agh(h,'INV')?Math.round(n*.8):n;
+const lives=h=>agh(h,'WK')?[400,250,150]:REBIRTH_HP;
+const hasCopy=(h,id)=>h.stolen===id||h.previousSpell===id;
+let orders={};
 let mode = "online";
 let mySide = "w";
 let roomCode = "";
@@ -1122,6 +1207,8 @@ function statsJournal(j){
  const lines=[]
  if(j.ban)lines.push('Бан — '+HERO_BASE[j.ban].name)
  for(const spells of Object.values(j.spells||{}))lines.push('Invoker · '+spells.map(id=>labels[id]).join(', '))
+ for(const [side,ids] of Object.entries(j.items||{}))lines.push((side==='w'?'Белые':'Чёрные')+' · '+(ids.map(id=>ITEMS[id].name).join(', ')||'без предметов'))
+ for(const [id,d] of Object.entries(ITEMS))labels[id]=d.name
  j.moves.forEach(([side,id,a,b,c,d],i)=>{
    const action=id==='MOVE'?cellName(a,b)+' → '+cellName(c,d):(labels[id]||id)+' '+(b!=null?cellName(a,b):a??'')
    lines.push((i+1)+'. '+(side==='w'?'Белые':'Чёрные')+' · '+action)
@@ -1129,6 +1216,30 @@ function statsJournal(j){
  if(j.truncated)lines.push('Журнал ограничен 2048 действиями')
  lines.push(({quit:'Сдача',clock:'Время истекло',disconnect:'Отключение',combat:'Победа в бою'})[j.reason]||'Завершено')
  return lines.join('\n')
+}
+function renderBuilds(box,rows,hero,percent){
+ if(!rows?.length)return;
+ const items=new Map(),sets=new Map(),aghs=new Map();
+ let players=0,seconds=0;
+ function add(map,key,b,uses=0){
+   const x=map.get(key)||{games:0,wins:0,uses:0};
+   x.games+=b.games;x.wins+=b.wins;x.uses+=uses;map.set(key,x);
+ }
+ for(const b of rows){
+   players+=b.games;seconds+=b.duration;
+   add(sets,b.items.map(id=>ITEMS[id].name).sort().join(' + ')||'Без предметов',b);
+   for(const id of b.items){
+     add(items,ITEMS[id].name,b,b[id]||0);
+     if(!ITEMS[id].cd)add(aghs,hero(b.hero)+' · '+ITEMS[id].name.split(' ').pop(),b);
+   }
+ }
+ const popular=map=>[...map].sort((a,b)=>b[1].games-a[1].games);
+ const title=document.createElement('h3');
+ title.textContent='Overdrive · в среднем '+Math.round(seconds/players/60*10)/10+' мин за матч';
+ box.append(title);
+ statsTable(box,['Предмет','Выбор','Победы','Активации'],popular(items).map(([k,x])=>[k,percent(x.games,players),percent(x.wins,x.games),x.uses]));
+ for(const [name,map] of [['Сборка',sets],['Аганим',aghs]])if(map.size)
+   statsTable(box,[name,'Игр','Винрейт'],popular(map).map(([k,x])=>[k,x.games,percent(x.wins,x.games)]));
 }
 function showStats(m){
  if(el('matchStats').classList.contains('hidden'))return
@@ -1179,6 +1290,7 @@ function showStats(m){
      statsTable(box,['Пара героев','Счёт','Игр'],[...pairs.values()].map(x=>[hero(x.a)+' / '+hero(x.b),x.w+' : '+(x.n-x.w),x.n]))
    }
  }
+ if(m.summary)renderBuilds(box,m.builds,hero,percent)
  const list=el('statsMatches');list.replaceChildren()
  if(m.list.length){
    const title=document.createElement('h3');title.textContent='Партии · нажми для просмотра ходов';list.append(title)
@@ -1200,10 +1312,10 @@ function showStats(m){
  if(m.more)button(nav,'Старее →',()=>fetchStats(m.page+1))
 }
 function roomTimeLabel(m){
- return m.format==='R'?m.seconds/60+' мин каждому':m.seconds+' с на ход';
+ return matchClock(m.format)?m.seconds/60+' мин каждому':m.seconds+' с на ход';
 }
 function openRoomSettings(){
- const rankedMode=format==='R',input=el('roomTime');
+ const rankedMode=matchClock(format),input=el('roomTime');
  el('roomHeading').textContent='Комната · '+formats[format].name;
  el('roomUnit').textContent=rankedMode?'Минут каждому (1–60)':'Секунд на ход (5–300)';
  input.min=rankedMode?1:5;
@@ -1212,7 +1324,7 @@ function openRoomSettings(){
  el('roomSettings').showModal();
 }
 function createRoom(){
- const seconds=el('roomTime').valueAsNumber*(format==='R'?60:1);
+ const seconds=el('roomTime').valueAsNumber*(matchClock(format)?60:1);
  el('roomSettings').close();
  sendNetMsg({type:'CREATE',format,seconds});
 }
@@ -1313,7 +1425,144 @@ function contactList(target,items,label,type){
  }
 }
 let contacts=[], retryTimer, probeTimer, loginTimer, connectionBlocked=false
+let shopping=null,shopInterval,cartTimer;
+function closeShop(){
+ clearInterval(shopInterval);clearTimeout(cartTimer);shopping=null;
+ el('shop').close();
+}
+function itemIcon(def){
+ return '<i aria-hidden="true" style="--ink:'+def.color+'">'+def.icon+'</i>';
+}
+function shopOrder(){
+ const {items,extra}=shopping;
+ return {items,extra};
+}
+function submitCart(ready=false){
+ clearTimeout(cartTimer);
+ if(mode==='online')sendNetMsg({type:'BUY',...shopOrder(),ready});
+}
+function finishShop(){
+ const {side}=shopping;
+ if(mode==='online'){
+   submitCart(true);
+   shopping.ready=true;
+   return drawShop();
+ }
+ orders[side]=shopOrder();
+ closeShop();
+ if(side==='b')return showShop('w');
+ initMatch();
+}
+function showShop(side=null,data={}){
+ closeShop();
+ if(side)shopping={side,items:data.order?.items||[],extra:data.order?.extra,
+   ready:data.ready,spells:data.spells||loadouts[side],until:Date.now()+(data.remaining??SHOP_MS)};
+ const dialog=el('shop');
+ dialog.oncancel=e=>{if(shopping)e.preventDefault()};
+ drawShop();dialog.showModal();dialog.scrollTop=0;
+ if(side){
+   const tick=()=>{
+     const seconds=Math.max(0,Math.ceil((shopping.until-Date.now())/1000));
+     el('shopSeconds').textContent=seconds+' с';
+     if(!seconds){
+       clearInterval(shopInterval);
+       if(!shopping.ready)finishShop();
+     }
+   };
+   shopInterval=setInterval(tick,200);tick();
+ }
+}
+function drawShop(){
+ const cart=shopping,key=cart&&picks[cart.side],ids=cart?.items||[];
+ const name=key?HERO_BASE[key].name:'';
+ const dialog=el('shop'),pos=dialog.scrollTop;
+ const opponent=cart&&HERO_BASE[picks[cart.side==='w'?'b':'w']].name;
+ dialog.innerHTML='<header><h2>'+(cart?(cart.side==='w'?'Белые':'Чёрные')+' · '+name:'Предметы Overdrive')+'</h2>'+
+   (cart?'<b id="shopSeconds">'+Math.max(0,Math.ceil((cart.until-Date.now())/1000))+' с</b>':'<button class="buy" onclick="closeShop()">Закрыть</button>')+'</header>';
+ if(cart?.ready){
+   dialog.insertAdjacentHTML('beforeend','<p>Закуп готов. Ждём соперника…</p>');return;
+ }
+ dialog.insertAdjacentHTML('beforeend','<p>'+(cart?'Противник — '+opponent+'. Нажми на предмет, чтобы добавить или убрать его. Когда время истечёт, сохранится текущий выбор.':'После выбора героев у тебя 45 секунд, 3 000 золота и 3 слота. Повторы запрещены. Покупки действуют всю партию.')+'</p>'+
+   '<p>+75 к запасу маны и +5 к её восстановлению за ход. Один активный предмет за ход. Применение сохраняет ход. Во время оглушения предметы недоступны.</p>');
+ if(!cart)dialog.insertAdjacentHTML('beforeend','<details><summary>Улучшения Аганима для всех героев</summary>'+
+   Object.entries(UPGRADES).map(([k,[a,b]])=>'<p><b>'+HERO_BASE[k].name+'</b><br>Shard · '+a+'<br>Scepter · '+b+'</p>').join('')+'</details>');
+ const list=document.createElement('div');list.id='shopList';dialog.append(list);
+ for(const [id,d] of Object.entries(ITEMS)){
+   const active=ids.includes(id);
+   const row=document.createElement(cart?'button':'div');
+   row.className='odCard';
+   if(cart){
+     row.setAttribute('aria-pressed',String(active));
+     row.disabled=!active&&!validCart([...ids,id]);
+     row.onclick=()=>{
+       cart.items=active?ids.filter(x=>x!==id):[...ids,id];
+       if(!upgraded(cart.items))delete cart.extra;
+       drawShop();scheduleCart();
+     };
+   }
+   const desc=key&&!d.cd?UPGRADES[key].slice(0,id==='SHARD'?1:2).join(' '):d.info;
+   row.innerHTML=itemIcon(d)+'<span><strong>'+(active?'✓ ':'')+d.price+' ◈</strong><b>'+d.name+'</b><small>'+
+     (d.cd?d.mp+' MP · КД '+d.cd+(d.charges?' · Заряды '+d.charges:''):'Пассивный')+'</small><small>'+desc+'</small></span>';
+   list.append(row);
+ }
+ if(cart){
+   if(key==='INV'&&upgraded(ids)){
+     const options=Object.values(INVOKER_RECIPES).filter(s=>!cart.spells.includes(s.id));
+     cart.extra??=options[0].id;
+     const label=document.createElement('label');
+     label.innerHTML='Пятое заклинание<select>'+options.map(s=>'<option value="'+s.id+'">'+s.name+'</option>').join('')+'</select>';
+     const select=label.querySelector('select');select.value=cart.extra;
+     select.onchange=()=>{cart.extra=select.value;scheduleCart()};
+     list.children[ids.includes('SCEPTER')?1:0].after(label);
+   }
+   dialog.insertAdjacentHTML('beforeend','<footer><b>'+goldLeft(ids)+' ◈ · '+ids.length+'/3</b><button class="buy" onclick="finishShop()">'+(ids.length?'Готово':'Без предметов')+'</button></footer>');
+ }
+ dialog.scrollTop=pos;
+}
+function scheduleCart(){
+ if(mode!=='online')return;
+ clearTimeout(cartTimer);
+ cartTimer=setTimeout(()=>submitCart(),150);
+}
+function gearBar(viewer){
+ const root=el('gearBar');
+ root.hidden=format!=='O'||!!state.winner;
+ if(root.hidden)return;
+ root.replaceChildren();
+ for(const side of [viewer==='w'?'b':'w',viewer]){
+   const hero=getHero(side),h=hero?.p,own=side===viewer;
+   const line=document.createElement('div');line.className='odNote';
+   line.textContent=(own?'Твои предметы':'Соперник')+(h?(h.items.length?'':' · без предметов'):' · скрыт')+
+     (h?.silenced?' · Безмолвие':'')+(h?.ghost?' · Ghost':'')+(h?.mail?' · Отражение '+h.mail:'')+(own&&h?.itemUsed?' · Предмет применён':'');
+   if(h?.items.length){
+     const details=document.createElement('details'),summary=document.createElement('summary');
+     summary.textContent=line.textContent+' · эффекты';
+     details.className='odNote';details.append(summary);
+     for(const id of h.items){
+       const d=ITEMS[id],info=document.createElement('p');
+       info.textContent=d.name+' · '+(d.cd?d.info+' '+d.mp+' MP · КД '+d.cd:UPGRADES[h.heroKey].slice(0,id==='SHARD'?1:2).join(' '));
+       details.append(info);
+     }
+     root.append(details);
+   }else root.append(line);
+   if(!h)continue;
+   const row=document.createElement('div');row.className='odSlots';root.append(row);
+   for(const id of h.items){
+     const d=ITEMS[id],b=document.createElement('button');
+     const enabled=own&&isMyTurn()&&!hero.host&&itemReady(h,id)&&(!d.target||itemTargets(id).length);
+     b.className='odSlot'+(enabled?' ready':'')+(castSkill===id?' active':'');
+     b.disabled=!enabled;
+     b.title=d.info;
+     b.innerHTML=itemIcon(d)+'<span>'+d.name.replace('Aghanim’s ','')+'<small>'+
+       (h.cds[id]?'КД '+h.cds[id]:d.cd?d.mp+' MP':'Пассивный')+(d.charges?' · ×'+h.charges[id]:'')+'</small></span>';
+     b.onclick=()=>d.target?toggleCast(id):dispatchAction({type:'ITEM',item:id});
+     row.append(b);
+   }
+ }
+ if(ITEMS[castSkill])root.insertAdjacentHTML('beforeend','<div class="odNote">'+ITEMS[castSkill].info+'</div>');
+}
 function returnToLobby(){
+ closeShop();orders={};
  voices.stop()
  triggerBoardAnimation(null)
  clearTimeout(bubbleTimer)
@@ -1475,6 +1724,11 @@ function connect(){
    if(!m.state && m.paired && (!paired || roomCode!==m.code))voices.cue('ready')
    paired=m.paired;mySide=m.side;roomCode=m.code;picks=m.picks;ban=m.ban;ranked=m.rated
    el('screen-lobby').classList.add('hidden')
+   if(m.shop){
+     el('spellDialog').close();
+     return showShop(mySide,m.shop)
+   }
+   closeShop()
    if(!m.state){
      el('screen-pick').classList.remove('hidden')
      el('room-share-area').classList.remove('hidden')
@@ -1801,7 +2055,10 @@ function pickHero(heroKey,spells) {
   if(mode==='hotseat'||mode==='bot'){
     picks[side]=heroKey;
     if(side==='b')draft();
-    else initMatch();
+    else if(format==='O'){
+      orders=mode==='bot'?{b:{items:['SCEPTER']}}:{};
+      showShop(mode==='bot'?'w':'b');
+    }else initMatch();
     return;
   }
 
@@ -1861,6 +2118,13 @@ function initMatch() {
     board[6][c] = createPiece("w", "P");
     board[7][c] = createPiece("w", order[c], order[c] === "H" ? picks.w : null);
   }
+  if(format==='O')for(const [side,r] of [['w',7],['b',0]]){
+    const h=board[r][4],order=orders[side]||{items:[]};
+    h.items=order.items;
+    h.charges=Object.fromEntries(h.items.filter(id=>ITEMS[id].charges).map(id=>[id,ITEMS[id].charges]));
+    h.maxMana+=75;h.mana=h.maxMana;
+    if(order.extra)h.spells.push(order.extra);
+  }
   state = {
     board,
     revision:0,paused:false,offer:null,
@@ -1884,6 +2148,7 @@ function initMatch() {
 function syncState() {}
 
 function showGameScreen() {
+  if(mode!=='lab'&&state&&!state.winner)displayClock(left(state.turn));
   document.getElementById("screen-pick").classList.add("hidden");
   document.getElementById("screen-game").classList.remove("hidden");
 }
@@ -2100,6 +2365,7 @@ function renderAll() {
     }
   }
 
+  gearBar(viewer);
   renderControls(viewer);
 }
 
@@ -2127,7 +2393,7 @@ function renderHud(elId, side, viewer) {
       <img src="${assetUrl(heroPortrait(h))}" class="${itemStyle(heroSkin(h)).frame}" style="${isHidden ? 'filter:grayscale(1) brightness(0.4);' : ''}">
       <div>
         <div style="font-weight:700;">${side === "w" ? "⚪" : "⚫"} ${HERO_BASE[h.heroKey].name} ${h.invis > 0 ? "(👻 " + h.invis + " х.)" : ""}</div>
-        <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : attackPower(h)}${h.rage ? " · Rage ×"+h.rage : ""}${h.rot ? " · Rot ×"+h.rot : ""}${h.scurry ? " · Scurry ×"+h.scurry : ""}${h.shot ? " · 🎯 "+h.shot : ""}${h.noMana ? " · Без регена ×"+h.noMana : ""}</div>
+        <div style="font-size:11px; color:var(--muted);">Атака: ${isHidden ? "???" : attackPower(h)}${h.rage ? " · Rage ×"+h.rage : ""}${h.rot ? " · Rot ×"+h.rot : ""}${h.scurry ? " · Scurry ×"+h.scurry : ""}${h.shot ? " · 🎯 "+(h.shot+(shard(h,'HW')?75:0)) : ""}${h.noMana ? " · Без регена ×"+h.noMana : ""}</div>
       </div>
     </div>
     <div class="bars">
@@ -2148,7 +2414,7 @@ function renderControls(viewer) {
     return;
   }
   const h = hObj.p;
-  const canAct = isMyTurn() && h.stunned === 0;
+  const canAct = isMyTurn() && h.stunned === 0 && !h.silenced;
 
   let html = "";
   if(h.heroKey==='AM'){
@@ -2184,7 +2450,7 @@ function renderControls(viewer) {
             <div class="invoker-help-row">
               <div class="invoker-combo">${combo.split("").map(o => `<span class="invoker-orb-tag invoker-orb-${o.toLowerCase()}">${o}</span>`).join("")}</div>
               <span class="invoker-help-name">${sp.name}</span>
-              <span class="invoker-help-cost">${sp.mana} MP</span>
+              <span class="invoker-help-cost">${mpCost(h,sp.mana)} MP</span>
             </div>
           `).join("")}
         </div>
@@ -2197,9 +2463,9 @@ function renderControls(viewer) {
     h.invoked.forEach(sKey => {
       const sp = Object.values(INVOKER_RECIPES).find(x => x.id === sKey);
       const cd = h.cds[sKey] || 0;
-      const disabled = !canAct || h.mana < sp.mana || cd > 0 || (sKey === "FORGE" && !getForgeSpawnCell(hObj.r,hObj.c,viewer));
+      const disabled = !canAct || h.mana < mpCost(h,sp.mana) || cd > 0 || (sKey === "FORGE" && !getForgeSpawnCell(hObj.r,hObj.c,viewer));
       const activeCls = castSkill === sKey ? "active-cast" : "";
-      const meta = cd > 0 ? "КД: " + cd + " х." : sp.mana + " MP" + (sKey === "ALACRITY" ? " · +20% атаки · ход сохраняется" : sKey==="CS" ? " · до 4 клеток" : sKey==="TORNADO" ? " · КД "+sp.cd : "");
+      const meta = cd > 0 ? "КД: " + cd + " х." : mpCost(h,sp.mana) + " MP" + (sKey === "ALACRITY" ? " · +20% атаки · ход сохраняется" : sKey==="CS" ? " · до 4 клеток" : sKey==="TORNADO" ? " · КД "+sp.cd : "");
       html += `
         <button class="skill-btn ${activeCls}" onclick="toggleCast('${sKey}')" ${disabled ? "disabled" : ""}>
           <img src="${assetUrl(sp.file)}">
@@ -2217,7 +2483,7 @@ function renderControls(viewer) {
         <img src="${assetUrl(FILES.RAZE)}">
         <div class="skill-info">
           <span class="skill-title">Shadowraze</span>
-          <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "75 MP | 270 ур."}</span>
+          <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "75 MP | "+(shard(h,'SF')?320:270)+" ур."}</span>
         </div>
       </button>
       <button class="skill-btn" onclick="castInstant('REQUIEM')" ${(!canAct || h.mana < 150 || cd2 > 0) ? "disabled" : ""}>
@@ -2244,6 +2510,10 @@ function renderControls(viewer) {
       const noVictim=canAct && ['MANA_BREAK','CHARGE','BASH'].includes(sp.id) && !getCastTargets(sp.id).length;
       const blocked=!canAct || noVictim || h.disarmed>0 || !skillReady(h,sp);
       let hint=sp.info;
+      if(!hasCopy(h,sp.id)&&upgraded(h.items||[])){
+        if(['HOOK','BASH','TELE','BLINK'].includes(sp.id))hint=UPGRADES[h.heroKey][0];
+        if(agh(h,h.heroKey)&&['STEAL','CHARGE','DISMEMBER','INFEST'].includes(sp.id))hint=UPGRADES[h.heroKey][1];
+      }
       if(sp.id==='TELE' && castSkill==='LAND')hint='Теперь выбери клетку приземления.';
       if(sp.id==='STEAL' && !canSteal(h))hint='Дождись первого заклинания соперника.';
       if(sp.id==='COUNTER'){
@@ -2253,9 +2523,9 @@ function renderControls(viewer) {
           'Отражает первый удар без траты хода. До иммунитета к стану — '+left+' х.';
       }
       if(sp.id==='MANA_BREAK' && doubleReady(h))hint='Добей сейчас для лечения до 50 HP.';
-      const label = sp.id===h.stolen?'✦ '+sp.name : sp.id==='AIM' && h.shot ? 'Заряд · '+h.shot : sp.id==='COUNTER' && h.ward ? 'Щит активен' :
+      const label = hasCopy(h,sp.id)?'✦ '+sp.name : sp.id==='AIM' && h.shot ? 'Заряд · '+h.shot : sp.id==='COUNTER' && h.ward ? 'Щит активен' :
         sp.id==='RECOVER' && h.lastHit ? 'Вернуть '+Math.floor(h.lastHit/2)+' HP' : sp.name;
-      const cost = sp.id==='AIM' && h.shot ? 'Мана списана' : sp.mana+' MP'+(sp.cd?' · КД '+sp.cd:'');
+      const cost = sp.id==='AIM' && h.shot ? 'Мана списана' : sp.mana+' MP'+(sp.cd?' · КД '+(sp.id==='BLINK'&&shard(h,'AM')?2:sp.cd):'');
       html += `<button class="skill-btn ${sp.ultimate?'ultimate':''} ${castSkill===sp.id?'active-cast':''}"
         onclick="${sp.target?'toggleCast':'castInstant'}('${sp.id}')" ${blocked?'disabled':''}>
         <img src="${assetUrl(sp.icon+'.png')}"><div class="skill-info">
@@ -2266,13 +2536,13 @@ function renderControls(viewer) {
   } else if (h.heroKey === "WK") {
     const cd1 = h.cds.s1, cd2 = h.cds.s2;
     const locked = h.turnCount < 3;
-    const used=h.rebirths||0, nextHP=REBIRTH_HP[used];
+    const used=h.rebirths||0, nextHP=lives(h)[used];
     html += `
       <button class="skill-btn ${castSkill === 'BLAST' ? 'active-cast' : ''}" onclick="toggleCast('BLAST')" ${(!canAct || h.mana < 100 || cd1 > 0) ? "disabled" : ""}>
         <img src="${assetUrl(FILES.BLAST)}">
         <div class="skill-info">
           <span class="skill-title">Wraithfire Blast</span>
-          <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "100 MP | 150 ур.+стан"}</span>
+          <span class="skill-meta">${cd1 > 0 ? "КД: " + cd1 + " х." : "100 MP | "+(shard(h,'WK')?225:150)+" ур.+стан"}</span>
         </div>
       </button>
       <button class="skill-btn" disabled style="opacity:0.8;">
@@ -2294,7 +2564,7 @@ function renderControls(viewer) {
   if(h.shot){
     const ready=canAct && !h.disarmed && getCastTargets('SHOOT').length>0;
     html+=`<button class="btn btn-primary" onclick="toggleCast('SHOOT')" ${ready?'':'disabled'}>
-      Выстрел · ${h.shot} урона</button>
+      Выстрел · ${h.shot+(shard(h,'HW')?75:0)} урона</button>
       <div style="font-size:12px;color:var(--muted)">${!canAct?'':ready?'Цель по прямой или диагонали.':'Нет доступной цели.'}
       Ходи другими фигурами для зарядки. Движение Белки или урон отменят выстрел, оглушение сбросит бонус.</div>`;
   }
@@ -2346,7 +2616,8 @@ function skillsFor(h){
   const own=HERO_SKILLS[h.heroKey];
   if(h.heroKey!=='RUB'||!h.stolen)return own;
   const list=[...own,copyableSkills.get(h.stolen)];
-  if(h.stolen==='AIM')list.push(HERO_SKILLS.HW.find(sp=>sp.id==='SHOOT'));
+  if(h.previousSpell)list.push(copyableSkills.get(h.previousSpell));
+  if(hasCopy(h,'AIM'))list.push(HERO_SKILLS.HW.find(sp=>sp.id==='SHOOT'));
   return list;
 }
 function canSteal(h){
@@ -2386,12 +2657,16 @@ function validateAction(act) {
   }
 
   if (hObj.host) {
+    if(h.silenced)return false;
     if(act.skill!=='EXIT')return false;
     return needsExitCell(hObj.host)
       ? act.type==='CAST' && getCastTargets('EXIT').some(t=>t.r===act.r && t.c===act.c)
       : act.type==='INSTANT';
   }
   if (h.stunned > 0) return false;
+  if(act.type==='ITEM')return itemReady(h,act.item)&&(!ITEMS[act.item].target||
+    itemTargets(act.item).some(t=>t.r===act.r&&t.c===act.c));
+  if(h.silenced)return false;
   if (h.disarmed > 0 && ((act.type === "CAST" && act.skill !== "ALACRITY") || act.type === "INSTANT" || act.type === "ICEWALL")) return false;
 
   if(h.heroKey==='INV'){
@@ -2400,8 +2675,8 @@ function validateAction(act) {
   }
   const sp=skillsFor(h)?.find(s=>s.id===act.skill);
   if(act.type==='ICEWALL'){
-    if(!(h.heroKey==='INV' && h.invoked.includes('ICEWALL')) && !(h.heroKey==='RUB' && h.stolen==='ICEWALL'))return false;
-    if(h.mana<100 || h.cds.ICEWALL>0 || !['up','down','left','right'].includes(act.direction))return false;
+    if(!(h.heroKey==='INV' && h.invoked.includes('ICEWALL')) && !(h.heroKey==='RUB' && hasCopy(h,'ICEWALL')))return false;
+    if(h.mana<mpCost(h,100) || h.cds.ICEWALL>0 || !['up','down','left','right'].includes(act.direction))return false;
     const cells=getIceWallCells(hObj.r,hObj.c,act.direction);
     return cells.length===4 && cells.every(pos=>!state.board[pos.r][pos.c]&&!isWallAt(pos.r,pos.c));
   }
@@ -2423,9 +2698,9 @@ function validateAction(act) {
   }
 
   if (act.type === "INSTANT") {
-    if (act.skill === "GW") return h.heroKey === "INV" && Array.isArray(h.invoked) && h.invoked.includes("GW") && h.mana >= 100 && h.cds.GW === 0;
+    if (act.skill === "GW") return h.heroKey === "INV" && Array.isArray(h.invoked) && h.invoked.includes("GW") && h.mana >= mpCost(h,100) && h.cds.GW === 0;
     if (act.skill === "FORGE") {
-      if (h.heroKey !== "INV" || !h.invoked.includes("FORGE") || h.mana < 125 || h.cds.FORGE > 0) return false;
+      if (h.heroKey !== "INV" || !h.invoked.includes("FORGE") || h.mana < mpCost(h,125) || h.cds.FORGE > 0) return false;
       return getForgeSpawnCell(hObj.r,hObj.c,state.turn) !== null;
     }
     if (act.skill === "REQUIEM") return h.heroKey === "SF" && h.mana >= 150 && h.cds.s2 === 0;
@@ -2441,7 +2716,7 @@ function validateAction(act) {
       RAZE: ["SF", 75, "s1"], BLAST: ["WK", 100, "s1"]
     };
     const req = requirements[act.skill];
-    if (!req || h.heroKey !== req[0] || h.mana < req[1] || h.cds[req[2]] > 0) return false;
+    if (!req || h.heroKey !== req[0] || h.mana < mpCost(h,req[1]) || h.cds[req[2]] > 0) return false;
     if (req[0] === "INV" && (!Array.isArray(h.invoked) || !h.invoked.includes(act.skill))) return false;
     return getCastTargets(act.skill).some(t => t.r === act.r && t.c === act.c);
   }
@@ -2483,6 +2758,7 @@ function handleRemoteAction(act, fromRemote = false) {
   if (!hObj) return false;
   const h = hObj.p;
 
+  if(act.type==='ITEM'){useItem(act,hObj);return true}
   const id=act.type==='ICEWALL'?'ICEWALL':act.type==='CAST'||act.type==='INSTANT'?act.skill:null;
   const copied=id==='SHOOT'?'AIM':id;
   if(copyableSkills.has(copied)){
@@ -2593,7 +2869,8 @@ function onCellClick(r, c) {
       }
       const sk = castSkill;
       castSkill = null;
-      dispatchAction({ type: "CAST", skill: sk, r, c });
+      if(Object.hasOwn(ITEMS,sk))dispatchAction({type:'ITEM',item:sk,r,c});
+      else dispatchAction({ type: "CAST", skill: sk, r, c });
     } else {
       state.log = "❌ Недопустимая цель для способности!";
       renderAll();
@@ -2664,6 +2941,54 @@ function onCellClick(r, c) {
 // ==========================================
 // РАСЧЁТ ХОДОВ И ЦЕЛЕЙ СКИЛЛОВ
 // ==========================================
+function pushCell(r,c,hr,hc){
+ const a=r+Math.sign(r-hr),b=c+Math.sign(c-hc);
+ if(state.board[a]?.[b]!==null||isWallAt(a,b))return false;
+ state.board[a][b]=state.board[r][c];state.board[r][c]=null;
+ delete state.board[a][b].shot;
+ return true;
+}
+function itemTargets(id){
+ const hero=getHero(state.turn),out=[];
+ if(!hero||hero.host)return out;
+ const {r:hr,c:hc,p:h}=hero;
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+   const t=state.board[r][c],dr=r-hr,dc=c-hc,d=Math.max(Math.abs(dr),Math.abs(dc));
+   if(!t||!d||d>3||t.invis)continue;
+   if(id==='TANGO'){
+     if(d===1&&t.color===h.color&&!t.isForgeSpirit&&t.hp>1&&h.hp<h.maxHp)out.push({r,c});
+   }else if(t.color!==h.color){
+     if(id==='ORCHID'&&t.type==='H')out.push({r,c});
+     if(id==='FORCE'&&(!dr||!dc)&&isClearSkillPath(hr,hc,r,c)){
+       const a=r+Math.sign(dr),b=c+Math.sign(dc);
+       if(state.board[a]?.[b]===null&&!isWallAt(a,b))out.push({r,c});
+     }
+   }
+ }
+ return out;
+}
+function itemReady(h,id){
+ if(!h.items?.includes(id)||h.itemUsed||h.stunned)return false;
+ const def=ITEMS[id];
+ return !!def.cd&&!h.cds[id]&&h.mana>=def.mp&&h.charges[id]!==0;
+}
+function useItem({item:id,r,c},hero){
+ const {p:h}=hero,def=ITEMS[id];
+ h.itemUsed=true;h.cds[id]=def.cd;h.mana-=def.mp;
+ if(def.charges)h.charges[id]--;
+ state.log=def.name;
+ if(id==='TANGO'){
+   const t=state.board[r][c],amount=Math.min(80,h.maxHp-h.hp,t.hp-1);
+   t.hp-=amount;h.hp+=amount;state.log+=' · +'+amount+' HP';
+ }else if(id==='FORCE')pushCell(r,c,hero.r,hero.c);
+ else if(id==='ORCHID')state.board[r][c].silenced=true;
+ else if(id==='GHOST')h.ghost=true;
+ else if(id==='MAIL')h.mail=250;
+ else if(id==='WAND'){
+   h.hp=Math.min(h.maxHp,h.hp+75);h.mana=Math.min(h.maxMana,h.mana+50);
+ }
+ finishFreeSkill();
+}
 function getValidMoves(r1, c1) {
   const p = state.board[r1][c1];
   if (!p || p.stunned > 0) return [];
@@ -2678,7 +3003,7 @@ function getValidMoves(r1, c1) {
         if(Math.max(Math.abs(r2-r1),Math.abs(c2-c1))===1)moves.push({r:r2,c:c2});
         continue;
       }
-      if (target && target.color === p.color) continue;
+      if (target && (target.ghost || target.color === p.color)) continue;
       if (target && p.disarmed > 0) continue;
       const wallTarget = isWallAt(r2,c2);
 
@@ -2732,7 +3057,7 @@ function stepBetween(r1,c1,r2,c2){
 function pullDestination(skill,hr,hc,r,c){
   const distance=Math.max(Math.abs(r-hr),Math.abs(c-hc));
   if(skill==='HOOK'){
-    if(distance>3 || (hr!==r && hc!==c && Math.abs(r-hr)!==Math.abs(c-hc)))return null;
+    if(distance>(shard(state.board[hr][hc],'PUDGE')?4:3) || (hr!==r && hc!==c && Math.abs(r-hr)!==Math.abs(c-hc)))return null;
     if(!isClearSkillPath(hr,hc,r,c))return null;
     return {r:hr+Math.sign(r-hr),c:hc+Math.sign(c-hc)};
   }
@@ -2794,7 +3119,7 @@ function breakerImpact(skill,hr,hc,r,c){
       stun(behind);
       cells.push({r:hit.r+dr,c:hit.c+dc});
     }
-    applyDamage(hit.r,hit.c,charge?150:80,charge?'Charge of Darkness':'Greater Bash');
+    applyDamage(hit.r,hit.c,charge?(behind&&agh(hero,'SB')?250:150):(shard(hero,'SB')?130:80),charge?'Charge of Darkness':'Greater Bash');
   }
   // A lethal hit can leave an empty square or release an Infest guest.
   let dest=hit;
@@ -2815,6 +3140,7 @@ function breakerImpact(skill,hr,hc,r,c){
 }
 
 function getCastTargets(skillId) {
+  if(Object.hasOwn(ITEMS,skillId))return itemTargets(skillId);
   const hObj = getHero(state.turn);
   if (!hObj) return [];
   const { r: hr, c: hc } = hObj;
@@ -2879,7 +3205,7 @@ function getCastTargets(skillId) {
 // ==========================================
 // ВЫПОЛНЕНИЕ АТАК, УРОНА И СКИЛЛОВ
 // ==========================================
-function attackPower(p){return p.rage ? Math.round(p.atk*1.3) : p.atk}
+function attackPower(p){return p.rage ? Math.round(p.atk*1.3)+(shard(p,'LS')?50:0) : p.atk}
 function emerge(r,c,late=false,dest=null){
   const host=state.board[r][c],hero=host.guest;
   const penalty=late && host.originalColor;
@@ -2898,12 +3224,16 @@ function emerge(r,c,late=false,dest=null){
     state.log+=' Lifestealer вышел. Фигура погибла.';
   }
   state.board[r][c]=hero;
+  if(agh(hero,'LS'))for(let i=r-1;i<=r+1;i++)for(let j=c-1;j<=c+1;j++){
+    const t=state.board[i]?.[j];
+    if(t&&t.color!==hero.color)applyDamage(i,j,100,'Infest · выход');
+  }
   if(penalty)applyDamage(r,c,247,'Infest');
 }
 function paySkill(h,id){
   const sp=skillsFor(h).find(s=>s.id===id);
   h.mana-=sp.mana;
-  if(sp.cd && id!=='AIM') h.cds[id]=sp.cd;
+  if(sp.cd && id!=='AIM') h.cds[id]=id==='BLINK'&&shard(h,'AM')?2:sp.cd;
   // The shared log is also sent on reconnect and during break offers.
   if(id!=='AIM'||mode!=='server')state.log=sp.name+'!';
 }
@@ -2921,6 +3251,7 @@ function applyDamage(r, c, dmg, srcName, source, reflected=false) {
     state.log+=' Манекен получил '+dmg+' урона.';
     return;
   }
+  if(t.ghost&&!source&&!reflected&&srcName!=='Infest')dmg=Math.round(dmg*1.25);
   if(t.heroKey==='AM'||t.heroKey==='RUB'){
     if(t.ward && !reflected){
       delete t.ward;
@@ -2936,12 +3267,21 @@ function applyDamage(r, c, dmg, srcName, source, reflected=false) {
     delete t.shot;
     state.log+=' Заряд Hoodwink сорван!';
   }
+  const dealt=Math.min(t.hp,dmg);
   t.hp -= dmg;
+  if(t.mail&&!reflected&&srcName!=='Infest'){
+    const origin=source||getHero(t.color==='w'?'b':'w');
+    const amount=Math.min(t.mail,Math.round(dealt*.6));
+    if(origin&&amount){
+      t.mail-=amount;
+      applyDamage(origin.r,origin.c,amount,'Blade Mail',null,true);
+    }
+  }
   state.log += ` ${srcName} (${cellName(r, c)}): -${dmg} HP!`;
 
   if (t.hp <= 0) {
     if(t.guest) return emerge(r,c);
-    const nextHP=REBIRTH_HP[t.rebirths||0];
+    const nextHP=lives(t)[t.rebirths||0];
     if (t.type === "H" && t.heroKey === "WK" && nextHP && t.turnCount >= 3 && t.mana >= 150 && t.cds.s2 === 0) {
       t.hp = nextHP;
       t.rebirths=(t.rebirths||0)+1;
@@ -2954,6 +3294,7 @@ function applyDamage(r, c, dmg, srcName, source, reflected=false) {
       state.log += " Фигура уничтожена!";
     }
   }
+  return dealt;
 }
 
 function finishFreeSkill(){
@@ -2973,8 +3314,10 @@ function executeInstantSkill(skillId) {
   if(!h.invis)triggerBoardAnimation({type:'skill',skill:skillId,cells:[{r:hr,c:hc}]},false);
   if(skillId==='STEAL'){
     paySkill(h,skillId);
-    delete h.shot;
-    h.stolen=state.lastCast[h.color==='w'?'b':'w'];
+    const next=state.lastCast[h.color==='w'?'b':'w'];
+    if(agh(h,'RUB')&&next!==h.stolen)h.previousSpell=h.stolen;
+    h.stolen=next;
+    if(!hasCopy(h,'AIM'))delete h.shot;
     state.log='Spell Steal · '+copyableSkills.get(h.stolen).name;
 
   } else if(skillId==='COUNTER' || skillId==='RECOVER'){
@@ -3012,7 +3355,7 @@ function executeInstantSkill(skillId) {
     return finishFreeSkill();
   } else if (skillId === "GW") {
     triggerBoardAnimation({ type: "skill", skill: "GW", cells: [{ r: hr, c: hc }] }, false);
-    h.mana -= 100;
+    h.mana -= mpCost(h,100);
     h.cds.GW = 3;
     h.invis = 2;
     state.log = "👻 Ghost Walk даёт невидимость на 2 хода противника. Ход сохранён.";
@@ -3021,7 +3364,7 @@ function executeInstantSkill(skillId) {
   } else if (skillId === "FORGE") {
     const spawn = getForgeSpawnCell(hr,hc,state.turn);
     if (!spawn) return;
-    h.mana -= 125;
+    h.mana -= mpCost(h,125);
     h.cds.FORGE = 4;
     const spirit = createPiece(state.turn,"P");
     spirit.isForgeSpirit = true;
@@ -3030,7 +3373,7 @@ function executeInstantSkill(skillId) {
     triggerBoardAnimation({type:"skill",skill:"FORGE",cells:[spawn]},false);
     state.log = `🔥 Forge Spirit призван на ${cellName(spawn.r,spawn.c)} (250 ATK)!`;
   } else if (skillId === "REQUIEM") {
-    const requiemCells = [];
+    const requiemCells = [],pushes=[];
     h.mana -= 150;
     h.cds.s2 = REQUIEM_CD;
     h.invis = 0;
@@ -3043,6 +3386,7 @@ function executeInstantSkill(skillId) {
           const t = state.board[nr][nc];
           if (t && t.color !== state.turn) {
             requiemCells.push({ r: nr, c: nc });
+            if(agh(h,'SF'))pushes.push({nr,nc,t,d:Math.max(Math.abs(dr),Math.abs(dc))});
             const dist = Math.max(Math.abs(dr), Math.abs(dc));
             if (dist === 1) {
               stun(t);
@@ -3054,6 +3398,8 @@ function executeInstantSkill(skillId) {
         }
       }
     }
+    for(const {nr,nc,t} of pushes.sort((a,b)=>b.d-a.d))
+      if(state.board[nr][nc]===t)pushCell(nr,nc,hr,hc);
     triggerBoardAnimation({ type: "skill", skill: "REQUIEM", cells: requiemCells.length ? requiemCells : [{ r: hr, c: hc }] }, false);
   }
   endTurn();
@@ -3064,7 +3410,7 @@ function executeIceWall(direction) {
   if (!hObj || !validateAction({type:"ICEWALL",direction})) return;
   const {p:h,r:hr,c:hc}=hObj;
   const cells=getIceWallCells(hr,hc,direction);
-  h.mana -= 100; h.cds.ICEWALL = 4; h.invis = 0;
+  h.mana -= mpCost(h,100); h.cds.ICEWALL = 4; h.invis = 0;
   state.iceWalls.push({cells,owner:state.turn,turns:3});
   triggerBoardAnimation({type:"skill",skill:"ICEWALL",cells},false);
   state.log = `🧊 Ice Wall: ледяная стена из 4 клеток (${direction})!`;
@@ -3085,7 +3431,7 @@ function executeTargetSkill(skillId, r, c, dropR, dropC) {
     state.board[r][c]=null;
     state.board[dropR][dropC]=victim;
     cells.push({r:dropR,c:dropC});
-    for(const [dr,dc] of [[-1,0],[1,0],[0,-1],[0,1]]){
+    for(const [dr,dc] of [[-1,0],[1,0],[0,-1],[0,1],...(shard(h,'RUB')?[[1,1],[1,-1],[-1,1],[-1,-1]]:[])]){
       const a=hr+dr,b=hc+dc,p=state.board[a]?.[b];
       if(p && p.color!==h.color){
         stun(p);
@@ -3100,11 +3446,21 @@ function executeTargetSkill(skillId, r, c, dropR, dropC) {
   } else if(skillId==='EXIT'){
     emerge(hr,hc,false,{r,c});
   } else if(skillId==='SHOOT'){
-    const damage=h.shot;
+    const damage=h.shot+(shard(h,'HW')?75:0);
     h.cds.AIM=HERO_SKILLS.HW.find(sp=>sp.id==='AIM').cd;
     delete h.shot;
     state.log='Выстрел Sharpshooter!';
     applyDamage(r,c,damage,'Sharpshooter');
+    if(agh(h,'HW')){
+      const dr=Math.sign(r-hr),dc=Math.sign(c-hc);
+      for(let i=r+dr,j=c+dc;i>=0&&i<8&&j>=0&&j<8;i+=dr,j+=dc){
+        if(isWallAt(i,j))break;
+        const t=state.board[i][j];
+        if(!t)continue;
+        if(t.color!==h.color)applyDamage(i,j,Math.floor(damage/2),'Sharpshooter');
+        break;
+      }
+    }
   } else if(skillId==='MANA_BREAK'){
     paySkill(h,skillId);
     return executeMove(hr,hc,r,c,true);
@@ -3132,7 +3488,8 @@ function executeTargetSkill(skillId, r, c, dropR, dropC) {
     const hook=skillId==='HOOK';
     paySkill(h,skillId);
     const victim=state.board[r][c];
-    applyDamage(r,c,hook?80:250,'Урон');
+    const dealt=applyDamage(r,c,hook?80:250,'Урон');
+    if(!hook&&dealt&&agh(h,'PUDGE'))h.hp=Math.min(h.maxHp,h.hp+Math.floor(dealt/2));
     // A killed host may have been replaced by Lifestealer.
     if(state.board[r][c]===victim){
       if(hook){
@@ -3147,12 +3504,12 @@ function executeTargetSkill(skillId, r, c, dropR, dropC) {
       }
     }
   } else if (skillId === "SS") {
-    h.mana -= 110;
+    h.mana -= mpCost(h,110);
     h.cds.SS = 3;
     state.sunstrikes.push({ r, c, color: state.turn, turns: 2 });
     state.log = "☀️ Подготовлен скрытый Sun Strike!";
   } else if (skillId === "METEOR") {
-    h.mana -= 140;
+    h.mana -= mpCost(h,140);
     h.cds.METEOR = 3;
     const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
     const meteorPath = [];
@@ -3167,7 +3524,7 @@ function executeTargetSkill(skillId, r, c, dropR, dropC) {
     }
     triggerBoardAnimation({ type: "skill", skill: "METEOR", cells: meteorPath.length ? meteorPath : [{ r, c }] }, false);
   } else if (skillId === "TORNADO") {
-    h.mana -= 120;
+    h.mana -= mpCost(h,120);
     h.cds.TORNADO = INVOKER_RECIPES.QWW.cd;
     const dr = Math.sign(r - hr), dc = Math.sign(c - hc);
     const tornadoPath = [];
@@ -3182,12 +3539,12 @@ function executeTargetSkill(skillId, r, c, dropR, dropC) {
     }
     triggerBoardAnimation({ type: "skill", skill: "TORNADO", cells: tornadoPath.length ? tornadoPath : [{ r, c }] }, false);
   } else if (skillId === "CS") {
-    h.mana -= 90;
+    h.mana -= mpCost(h,90);
     h.cds.CS = 2;
     state.log = stun(state.board[r][c]) ? `💫 Cold Snap оглушил фигуру на 1 ход (${cellName(r,c)})!` : "Cold Snap: иммунитет к оглушению.";
   } else if (skillId === "ALACRITY") {
     const ally = state.board[r][c];
-    h.mana -= 100; h.cds.ALACRITY = 3;
+    h.mana -= mpCost(h,100); h.cds.ALACRITY = 3;
     const bonus = Math.max(1, Math.round(ally.atk * 0.20));
     ally.atk += bonus;
     ally.alacrityBonus = (ally.alacrityBonus || 0) + bonus;
@@ -3201,16 +3558,16 @@ function executeTargetSkill(skillId, r, c, dropR, dropC) {
     h.cds.s1 = 2;
     state.log = `💥 Shadowraze (${cellName(r, c)})!`;
     if (state.board[r][c] && state.board[r][c].color !== state.turn) {
-      applyDamage(r, c, 270, "Койл");
+      applyDamage(r, c, shard(h,'SF')?320:270, "Койл");
     } else {
       state.log += " В молоко!";
     }
   } else if (skillId === "BLAST") {
-    h.mana -= 100;
+    h.mana -= mpCost(h,100);
     h.cds.s1 = 3;
     stun(state.board[r][c]);
     state.log = `⚡ Wraithfire Blast (${cellName(r, c)})!`;
-    applyDamage(r, c, 150, "Blast");
+    applyDamage(r, c, shard(h,'WK')?225:150, "Blast");
   }
   endTurn();
 }
@@ -3252,6 +3609,7 @@ function executeMove(r1, c1, r2, c2, farm=false) {
       const atk=target.isForgeSpirit ? 0 : FARM_BONUS[target.type];
       const refund=target.type==='P' && !target.isForgeSpirit ? 30 : 35;
       const gained=Math.min(refund,attacker.maxMana-attacker.mana);
+      if(agh(attacker,'AM'))attacker.hp=Math.min(attacker.maxHp,attacker.hp+35);
       attacker.atk+=atk;
       attacker.mana+=gained;
       state.log+=' Mana Break: '+(atk?'+'+atk+' атаки, ':'')+'+'+gained+' MP.';
@@ -3262,6 +3620,7 @@ function executeMove(r1, c1, r2, c2, farm=false) {
         state.log+=' Двойное убийство! +'+heal+' HP.';
       }else attacker.breakTurn=attacker.turnCount;
     }
+    if(state.board[r1][c1]!==attacker)return endTurn();
     if (!state.board[r2][c2]) {
       triggerBoardAnimation({ type: "move", from: { r: r1, c: c1 }, to: { r: r2, c: c2 } }, false);
       state.board[r2][c2] = attacker;
@@ -3284,14 +3643,16 @@ function executeMove(r1, c1, r2, c2, farm=false) {
 function hasTurnAction(){
   const hero=getHero(state.turn);
   if(!hero)return false;
-  if(hero.host)return true; // Exit remains available even when the host cannot move.
+  if(hero.host&&!hero.p.silenced)return true; // Exit remains available even when the host cannot move.
   for(let r=0;r<8;r++)for(let c=0;c<8;c++){
     if(state.board[r][c]?.color===state.turn && getValidMoves(r,c).length)return true;
   }
   const h=hero.p;
-  if(h.stunned)return false;
+  if(h.stunned||hero.host)return false;
+  if(h.items?.some(id=>itemReady(h,id)&&(!ITEMS[id].target||itemTargets(id).length)))return true;
+  if(h.silenced)return false;
   if(h.heroKey==='INV')return true; // Orbs are always free.
-  if(h.stolen==='ICEWALL' && ['up','down','left','right'].some(direction=>validateAction({type:'ICEWALL',direction})))return true;
+  if(hasCopy(h,'ICEWALL') && ['up','down','left','right'].some(direction=>validateAction({type:'ICEWALL',direction})))return true;
   const skills=skillsFor(h) || (h.heroKey==='SF'
     ? [{id:'RAZE',target:true},{id:'REQUIEM'}] : [{id:'BLAST',target:true}]);
   return skills.some(({id:skill,target})=>target
@@ -3316,7 +3677,8 @@ function endTurn(manual=false,skips=0,strike=null) {
     const {p,r,c,host}=actor;
     // Healing is only available during the turn following a hit.
     delete p.lastHit;
-    if(p.heroKey==='AM'||p.stolen==='COUNTER')p.counterCharge=Math.min(COUNTER_CHARGE,(p.counterCharge||0)+1);
+    if(p.heroKey==='AM'||hasCopy(p,'COUNTER'))p.counterCharge=Math.min(COUNTER_CHARGE,(p.counterCharge||0)+1);
+    delete p.silenced;
     if(p.rage) p.rage--;
     if(p.scurry) p.scurry--;
     if(host && --host.infest===0) emerge(r,c,true);
@@ -3359,7 +3721,7 @@ function endTurn(manual=false,skips=0,strike=null) {
   }
 
   state.turn = state.turn === "w" ? "b" : "w";
-  if(format!=='R')state.time[state.turn]=budget();
+  if(!matchClock(format))state.time[state.turn]=budget();
   tickStart=performance.now();
   state.iceWalls = (state.iceWalls || []).map(w => ({...w,turns:w.turns-1})).filter(w=>w.turns>0);
 
@@ -3386,13 +3748,14 @@ function endTurn(manual=false,skips=0,strike=null) {
         }
         const hero=state.board[r][c]?.guest || state.board[r][c];
         if (hero?.type === "H") {
+          delete hero.ghost;delete hero.mail;delete hero.itemUsed;
           delete hero.ward;
           delete hero.counterUsed;
           delete hero.stunGuard;
           hero.turnCount++;
           if (hero.invis > 0) hero.invis--;
           if (hero.noMana) hero.noMana--;
-          else hero.mana = Math.min(hero.maxMana, hero.mana + HERO_BASE[hero.heroKey].regen);
+          else hero.mana = Math.min(hero.maxMana, hero.mana + HERO_BASE[hero.heroKey].regen + (hero.items?5:0));
           for (const k in hero.cds) {
             if (hero.cds[k] > 0) hero.cds[k]--;
           }
@@ -3424,6 +3787,7 @@ for(const id of ['statsMode','statsVersion','reloadStats'])el(id)[id==='reloadSt
 const formats={
  T:{name:'TURBO',color:'#67e6bb',icon:'M14 1 4 14h7L9 23l11-14h-7z',sub:'15 с на ход · 4 героя',info:'Shadow Fiend, Wraith King, Lifestealer и Pudge. Без рейтинга.'},
  A:{name:'ALL PICK',color:'#88bfff',icon:'M5 2h14l-2 5H7zm2 7h10v6l3 5H4l3-5zm-4 13h18v2H3z',sub:'30 с на ход · Все герои',info:'Обычная партия без рейтинга. Ориентир — 10–20 минут.'},
+ O:{name:'OVERDRIVE',color:'#e4adff',icon:'M12 0 23 6v12l-11 6L1 18V6zm0 2L3 7v10l9 5 9-5V7zm2 2L6 14h5l-1 6 8-11h-5z',sub:RANKED_MINUTES+' мин каждому · Магазин',info:'Все герои • без рейтинга. После выбора героев у каждого 45 секунд на закуп. Затем запускаются часы партии.'},
  R:{name:'RANKED',color:'#ffd183',icon:'M2 5l5 5 5-8 5 8 5-5-3 13H5zm3 15h14v2H5z',sub:RANKED_MINUTES+' мин каждому · Бан и выбор',info:'Чёрные могут исключить героя и выбирают первыми. Автоподбор через Telegram · ±25 MMR. По коду — без рейтинга.'}
 };
 let format='T', ban=null, saved=false, thinking=false, tickStart=0, busy=false;
@@ -3538,6 +3902,10 @@ function clockText(ms){
  const n=Math.ceil(ms/1000);
  return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
 }
+function displayClock(ms){
+ el('clock').textContent=matchClock(format)?'○ '+clockText(left('w'))+'  ● '+clockText(left('b')):clockText(ms);
+ el('clock').style.color=ms<=5000?'#ff806c':'#d7e5f7';
+}
 let lastPauseSync=0;
 function updateClock(){
  if(mode==='lab')return false;
@@ -3553,10 +3921,9 @@ function updateClock(){
   }
  }
  const ms=left(state.turn);
- el('clock').textContent=format==='R'?'○ '+clockText(left('w'))+'  ● '+clockText(left('b')):clockText(ms);
- el('clock').style.color=ms<=5000?'#ff806c':'#d7e5f7';
+ displayClock(ms);
  if(state.paused||ms>0||mode==='online')return false;
- if(format==='R')finish(state.turn,'clock');
+ if(matchClock(format))finish(state.turn,'clock');
  else{
   state.log='Время вышло. Пропуск хода.';
   selected=null;castSkill=null;endTurn();
