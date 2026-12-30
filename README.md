@@ -48,3 +48,11 @@ Node.js 24, npm ci, npm test. Тесты используют PGlite и синт
 Бюджет составляет 3 000 золота, доступно три слота. Закуп проводится один раз. Scepter включает эффект Shard. Invoker выбирает дополнительное заклинание прямо в магазине. Герои получают 75 дополнительных MP и ещё 5 MP за ход при обычной регенерации. Один активный предмет за ход можно применить без завершения хода. Предметы недоступны при оглушении и внутри носителя Infest. Открой «ITEMS» в лобби для описаний и списка улучшений.
 
 Для отчёта выбери «Overdrive» в фильтре режимов закрытой статистики. Доля выбора предмета считается по игрокам, винрейт — по партиям с этим предметом у игрока. Время матча отсчитывается с завершения закупа и включает перерывы.
+
+### Иконки Overdrive
+
+Иконки [Game-icons.net](https://game-icons.net/) получены через [Iconify](https://icon-sets.iconify.design/game-icons/) по лицензии [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Добавлены градиенты, свечение и фон, изображения сохранены в PNG.
+
+- Lorc — [Floating crystal](https://game-icons.net/1x1/lorc/floating-crystal.html), [Curled leaf](https://game-icons.net/1x1/lorc/curled-leaf.html), [Fairy wand](https://game-icons.net/1x1/lorc/fairy-wand.html), [Spiked armor](https://game-icons.net/1x1/lorc/spiked-armor.html), [Lotus flower](https://game-icons.net/1x1/lorc/lotus-flower.html).
+- Delapouite — [Winged scepter](https://game-icons.net/1x1/delapouite/winged-scepter.html), [Skull staff](https://game-icons.net/1x1/delapouite/skull-staff.html).
+- Willdabeast — [Orb wand](https://game-icons.net/1x1/willdabeast/orb-wand.html).

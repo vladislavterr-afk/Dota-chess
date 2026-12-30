@@ -581,11 +581,11 @@ details:not(#networks)[open] summary:after{content:'−'}
 .odCard span{flex:1;font-size:14px}
 .odCard strong{float:right;color:#ffd483}
 .odCard small,.odSlot small{display:block;font-size:12px;line-height:1.38;color:#cbc8db;margin-top:3px}
-.odCard i,.odSlot i{font:26px Georgia,serif;text-align:center;width:34px;flex-shrink:0;line-height:34px;color:var(--ink);border:1px solid;border-radius:8px;background:linear-gradient(145deg,color-mix(in srgb,var(--ink) 24%,#10131c),#10131c)}
+.odIcon{width:44px;height:44px;flex:none;border:1px solid var(--ink);border-radius:8px}
 #shop .buy{background:#ffd381;color:#241626;border:0;border-radius:9px;padding:11px 15px;font-weight:800;cursor:pointer}
 .odSlots{display:flex;gap:4px;margin:4px 0}
 .odSlot{flex:1;padding:5px;gap:4px;font-size:11px;min-width:0;overflow-wrap:anywhere}
-.odSlot i{width:24px;font-size:18px;line-height:25px}
+.odSlot .odIcon{width:28px;height:28px;border-radius:6px}
 .odSlot small{font-size:10px}
 .odSlot:disabled{cursor:default}
 .odSlot.ready{border-color:#bb87f1}
@@ -1097,14 +1097,14 @@ function cellName(r, c) {
 
 // Состояние партии
 const ITEMS={
- SHARD:{name:"Aghanim’s Shard",price:1800,icon:'◈',color:'#69dfff',info:'Улучшает одну способность до конца матча.'},
- SCEPTER:{name:"Aghanim’s Scepter",price:3000,icon:'♛',color:'#ac98ff',info:'Включает Shard и второе улучшение до конца матча.'},
- FORCE:{name:'Force Staff',price:1200,icon:'⇉',color:'#7ebaff',mp:100,cd:5,target:true,info:'Толкни врага на клетку от себя. Цель в 1–3 клетках по прямой. Путь и клетка за целью должны быть свободны.'},
- TANGO:{name:'Tango',price:400,icon:'❧',color:'#99e675',mp:50,cd:4,charges:3,target:true,info:'Забери до 80 HP у соседней союзной фигуры, оставив ей хотя бы 1 HP. Духи не подходят.'},
- WAND:{name:'Magic Wand',price:500,icon:'✧',color:'#ffd88b',mp:0,cd:5,charges:2,info:'Восстанови 75 HP и 50 MP.'},
- GHOST:{name:'Ghost Scepter',price:1000,icon:'♧',color:'#81efce',mp:90,cd:6,info:'До следующего хода обычные атаки по тебе невозможны. Урон от заклинаний выше на 25%.'},
- MAIL:{name:'Blade Mail',price:1300,icon:'✷',color:'#ff9f74',mp:100,cd:6,info:'До следующего хода возвращай атакующим 60% полученного урона, всего до 250 HP.'},
- ORCHID:{name:'Orchid',price:1600,icon:'✿',color:'#ff87ab',mp:125,cd:7,target:true,info:'Запрети вражескому герою применять навыки на один ход в радиусе 3 клеток. Предметы и атаки доступны.'}
+ SHARD:{name:"Aghanim’s Shard",price:1800,icon:'item-floating-crystal.png',color:'#69dfff',info:'Улучшает одну способность до конца матча.'},
+ SCEPTER:{name:"Aghanim’s Scepter",price:3000,icon:'item-winged-scepter.png',color:'#ac98ff',info:'Включает Shard и второе улучшение до конца матча.'},
+ FORCE:{name:'Force Staff',price:1200,icon:'item-orb-wand.png',color:'#7ebaff',mp:100,cd:5,target:true,info:'Толкни врага на клетку от себя. Цель в 1–3 клетках по прямой. Путь и клетка за целью должны быть свободны.'},
+ TANGO:{name:'Tango',price:400,icon:'item-curled-leaf.png',color:'#99e675',mp:50,cd:4,charges:3,target:true,info:'Забери до 80 HP у соседней союзной фигуры, оставив ей хотя бы 1 HP. Духи не подходят.'},
+ WAND:{name:'Magic Wand',price:500,icon:'item-fairy-wand.png',color:'#ffd88b',mp:0,cd:5,charges:2,info:'Восстанови 75 HP и 50 MP.'},
+ GHOST:{name:'Ghost Scepter',price:1000,icon:'item-skull-staff.png',color:'#81efce',mp:90,cd:6,info:'До следующего хода обычные атаки по тебе невозможны. Урон от заклинаний выше на 25%.'},
+ MAIL:{name:'Blade Mail',price:1300,icon:'item-spiked-armor.png',color:'#ff9f74',mp:100,cd:6,info:'До следующего хода возвращай атакующим 60% полученного урона, всего до 250 HP.'},
+ ORCHID:{name:'Orchid',price:1600,icon:'item-lotus-flower.png',color:'#ff87ab',mp:125,cd:7,target:true,info:'Запрети вражескому герою применять навыки на один ход в радиусе 3 клеток. Предметы и атаки доступны.'}
 };
 const UPGRADES={
  SF:['Shadowraze наносит 320 урона.','Requiem отталкивает выживших на 1 клетку.'],
@@ -1444,7 +1444,7 @@ function closeShop(){
  el('shop').close();
 }
 function itemIcon(def){
- return '<i aria-hidden="true" style="--ink:'+def.color+'">'+def.icon+'</i>';
+ return '<img class="odIcon" alt="" style="--ink:'+def.color+'" src="'+assetUrl(def.icon)+'">';
 }
 function shopOrder(){
  const {items,extra}=shopping;
@@ -1500,6 +1500,7 @@ function drawShop(){
  if(!cart)dialog.insertAdjacentHTML('beforeend','<details><summary>Улучшения Аганима для всех героев</summary>'+
    Object.entries(UPGRADES).map(([k,[a,b]])=>'<p><b>'+HERO_BASE[k].name+'</b><br>Shard · '+a+'<br>Scepter · '+b+'</p>').join('')+'</details>');
  const list=document.createElement('div');list.id='shopList';dialog.append(list);
+ if(!cart)dialog.insertAdjacentHTML('beforeend','<p>Иконки с Game-icons.net · Lorc, Delapouite и Willdabeast · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 3.0</a> · изменены цвета и фон.</p>');
  for(const [id,d] of Object.entries(ITEMS)){
    const active=ids.includes(id);
    const row=document.createElement(cart?'button':'div');
